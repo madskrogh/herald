@@ -32,7 +32,7 @@ Why: a copy of the database, or a look at it, doesn't give anyone a key that cal
 
 ### R-23 · implemented
 
-When a call names an Application or Endpoint of another Tenant, Herald MUST answer as if it doesn't exist: `NOT_FOUND` / `404`, never `PERMISSION_DENIED`.
+When a call names an Application, Endpoint or Message of another Tenant, Herald MUST answer as if it doesn't exist: `NOT_FOUND` / `404`, never `PERMISSION_DENIED`.
 
 Why: an answer that differs would tell a Tenant which IDs exist under other Tenants.
 
@@ -43,6 +43,9 @@ Why: an answer that differs would tell a Tenant which IDs exist under other Tena
 | create an Endpoint under an Application of Tenant B | `NOT_FOUND` / `404` |
 | create a Message for an Application of Tenant B | `NOT_FOUND` / `404` |
 | list the Endpoints of an Application of Tenant B | `NOT_FOUND` / `404` |
+| get a Message of Tenant B | `NOT_FOUND` / `404` |
+| get a Message that doesn't exist | `NOT_FOUND` / `404` |
+| list the Messages of an Application of Tenant B | `NOT_FOUND` / `404` |
 
 ### R-24 · implemented
 
@@ -373,3 +376,56 @@ Why: comparing a time from one clock with a time from another would shift the wi
 |---|---|---|
 | 12:00 | 11:59 the next day | the earlier Message (R-38) |
 | 12:00 | 12:00 the next day | a new Message (R-40) |
+
+### R-120 · implemented
+
+A get Message call MUST return the Tenant's Message with that ID: its ID, its Application's ID, its Event type, its payload byte for byte as it was created, its creation time, and its status (R-121).
+
+Why: most lookups start from a Message ID the Tenant kept from the create call ("did my customer get `invoice.paid`?"). The payload comes back as it was sent, as it is delivered ([R-5](delivery.md)).
+
+### R-121 · implemented
+
+Every Message the Tenant API returns MUST carry a `status`: `parked` when it is Parked, `handed_off` once it is handed off, and `outbox` otherwise, while it waits in the Outbox. Over REST and gRPC alike, the field MUST hold exactly one of those three strings, in lowercase.
+
+Why: a Tenant asking where its Message is wants to know whether Herald still holds it, has passed it on for delivery, or has set it aside. The values are the glossary's terms, and are the same over every protocol, so how the API is built never shows in what it returns. A Message no Endpoint's filter matches has nothing to hand off, so it is handed off as it is created.
+
+| Message | `status` |
+|---|---|
+| created, with an Endpoint whose filter matches | `outbox` |
+| created, with no Endpoint whose filter matches | `handed_off` |
+| handed off | `handed_off` |
+| Parked ([R-59](delivery.md)) | `parked` |
+| Parked, then returned to the Outbox ([R-60](delivery.md)) | `outbox` |
+
+| Over REST, a Message handed off | Response holds |
+|---|---|
+| any call that returns it | `"status": "handed_off"` |
+
+### R-122 · implemented
+
+A Message the Tenant API returns MUST NOT carry the error the dispatcher gave when the Message was Parked.
+
+Why: the error describes Herald's internals, and is for operators ([R-60](delivery.md)). A Tenant learns that its Message is Parked from its status (R-121).
+
+### R-123 · implemented
+
+A list Messages call MUST return the Messages of one of the Tenant's Applications, newest first: in descending ID order, which is about the order they were created in. It pages as every list call does (R-24, R-62, R-63, R-25).
+
+Why: a Tenant looking for a Message usually wants a recent one. Listing per Application, not per Tenant, follows how Tenants find Messages: by the customer they were sent for. Paging by ID keeps each page one index scan, and each page starts below the last ID of the page before, so a Message created while a client pages never moves one it has yet to read onto a page it has read.
+
+| Messages created, in order | `page_size` | Pages returned |
+|---|---|---|
+| A, B, C | 2 | C, B; then A with an empty `next_page_token` |
+| A, B, C under Application 1, D under Application 2 | 0 | listing Application 1: C, B, A |
+
+### R-125 · implemented
+
+Unlike R-120, each Message a list Messages call returns MUST have an empty payload. Its other fields are as a get Message call returns them.
+
+Why: a page holds up to `max-page-size` Messages of up to `max-payload` each, so a page with payloads could pass gRPC's default 4 MiB response limit after about 17 large Messages, and every list call for that Application would fail. A Tenant finds the Message it wants in the list by its Event type, time and status, and gets its payload with one call. Returning payloads in the list later wouldn't break a client (decided in #168).
+
+| A Message with payload `{"invoice": 42}` | `payload` returned |
+|---|---|
+| get Message | `{"invoice": 42}` |
+| list Messages | (empty) |
+| create Message | `{"invoice": 42}` |

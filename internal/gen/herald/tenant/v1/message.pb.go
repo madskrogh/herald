@@ -35,9 +35,18 @@ type Message struct {
 	EventType string `protobuf:"bytes,3,opt,name=event_type,json=eventType,proto3" json:"event_type,omitempty"`
 	// A JSON document, at most 256 KiB, as text. Herald delivers it byte for
 	// byte as sent; it is never parsed and re-encoded, so no number loses
-	// precision and no key changes order.
-	Payload       string                 `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// precision and no key changes order. Empty in ListMessages.
+	Payload   string                 `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// Where the Message is, as one of three lowercase strings:
+	//
+	//   - "outbox": Herald holds it, and has yet to hand it off for delivery.
+	//   - "handed_off": Herald has passed it on for delivery to its Endpoints.
+	//     A Message no Endpoint's filter matches is handed off as it is
+	//     created.
+	//   - "parked": Herald has set it aside without delivering it, because it
+	//     can't be handed off. An operator can return it to the outbox.
+	Status        string `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -105,6 +114,13 @@ func (x *Message) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *Message) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
 }
 
 type CreateMessageRequest struct {
@@ -211,11 +227,211 @@ func (x *CreateMessageResponse) GetMessage() *Message {
 	return nil
 }
 
+type GetMessageRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMessageRequest) Reset() {
+	*x = GetMessageRequest{}
+	mi := &file_herald_tenant_v1_message_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMessageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMessageRequest) ProtoMessage() {}
+
+func (x *GetMessageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_herald_tenant_v1_message_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMessageRequest.ProtoReflect.Descriptor instead.
+func (*GetMessageRequest) Descriptor() ([]byte, []int) {
+	return file_herald_tenant_v1_message_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetMessageRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type GetMessageResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Message       *Message               `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMessageResponse) Reset() {
+	*x = GetMessageResponse{}
+	mi := &file_herald_tenant_v1_message_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMessageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMessageResponse) ProtoMessage() {}
+
+func (x *GetMessageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_herald_tenant_v1_message_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMessageResponse.ProtoReflect.Descriptor instead.
+func (*GetMessageResponse) Descriptor() ([]byte, []int) {
+	return file_herald_tenant_v1_message_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetMessageResponse) GetMessage() *Message {
+	if x != nil {
+		return x.Message
+	}
+	return nil
+}
+
+type ListMessagesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ApplicationId string                 `protobuf:"bytes,1,opt,name=application_id,json=applicationId,proto3" json:"application_id,omitempty"`
+	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMessagesRequest) Reset() {
+	*x = ListMessagesRequest{}
+	mi := &file_herald_tenant_v1_message_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMessagesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMessagesRequest) ProtoMessage() {}
+
+func (x *ListMessagesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_herald_tenant_v1_message_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMessagesRequest.ProtoReflect.Descriptor instead.
+func (*ListMessagesRequest) Descriptor() ([]byte, []int) {
+	return file_herald_tenant_v1_message_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ListMessagesRequest) GetApplicationId() string {
+	if x != nil {
+		return x.ApplicationId
+	}
+	return ""
+}
+
+func (x *ListMessagesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListMessagesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListMessagesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Messages      []*Message             `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMessagesResponse) Reset() {
+	*x = ListMessagesResponse{}
+	mi := &file_herald_tenant_v1_message_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMessagesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMessagesResponse) ProtoMessage() {}
+
+func (x *ListMessagesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_herald_tenant_v1_message_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMessagesResponse.ProtoReflect.Descriptor instead.
+func (*ListMessagesResponse) Descriptor() ([]byte, []int) {
+	return file_herald_tenant_v1_message_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListMessagesResponse) GetMessages() []*Message {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+func (x *ListMessagesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 var File_herald_tenant_v1_message_proto protoreflect.FileDescriptor
 
 const file_herald_tenant_v1_message_proto_rawDesc = "" +
 	"\n" +
-	"\x1eherald/tenant/v1/message.proto\x12\x10herald.tenant.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a.protoc-gen-openapiv2/options/annotations.proto\"\xb4\x01\n" +
+	"\x1eherald/tenant/v1/message.proto\x12\x10herald.tenant.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a.protoc-gen-openapiv2/options/annotations.proto\"\xcc\x01\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
 	"\x0eapplication_id\x18\x02 \x01(\tR\rapplicationId\x12\x1d\n" +
@@ -223,18 +439,34 @@ const file_herald_tenant_v1_message_proto_rawDesc = "" +
 	"event_type\x18\x03 \x01(\tR\teventType\x12\x18\n" +
 	"\apayload\x18\x04 \x01(\tR\apayload\x129\n" +
 	"\n" +
-	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"v\n" +
+	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\"v\n" +
 	"\x14CreateMessageRequest\x12%\n" +
 	"\x0eapplication_id\x18\x01 \x01(\tR\rapplicationId\x12\x1d\n" +
 	"\n" +
 	"event_type\x18\x02 \x01(\tR\teventType\x12\x18\n" +
 	"\apayload\x18\x03 \x01(\tR\apayload\"L\n" +
 	"\x15CreateMessageResponse\x123\n" +
-	"\amessage\x18\x01 \x01(\v2\x19.herald.tenant.v1.MessageR\amessage2\xe4\x03\n" +
+	"\amessage\x18\x01 \x01(\v2\x19.herald.tenant.v1.MessageR\amessage\"#\n" +
+	"\x11GetMessageRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"I\n" +
+	"\x12GetMessageResponse\x123\n" +
+	"\amessage\x18\x01 \x01(\v2\x19.herald.tenant.v1.MessageR\amessage\"x\n" +
+	"\x13ListMessagesRequest\x12%\n" +
+	"\x0eapplication_id\x18\x01 \x01(\tR\rapplicationId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"u\n" +
+	"\x14ListMessagesResponse\x125\n" +
+	"\bmessages\x18\x01 \x03(\v2\x19.herald.tenant.v1.MessageR\bmessages\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xec\x05\n" +
 	"\x0eMessageService\x12\xd1\x03\n" +
 	"\rCreateMessage\x12&.herald.tenant.v1.CreateMessageRequest\x1a'.herald.tenant.v1.CreateMessageResponse\"\xee\x02\x92A\xd3\x02r\xd0\x02\n" +
 	"\xcd\x02\n" +
-	"\x0fIdempotency-Key\x12\xb7\x02Makes retrying safe: for 24 hours, a call with the same key and the same request (Application, Event type and payload, byte for byte) returns the Message the key was first sent with, and creates nothing. The same key with a different request fails with 422. 1 to 256 bytes of printable ASCII, unique per Tenant.\x18\x01\x82\xd3\xe4\x93\x02\x11:\x01*\"\f/v1/messagesB\xca\x01\n" +
+	"\x0fIdempotency-Key\x12\xb7\x02Makes retrying safe: for 24 hours, a call with the same key and the same request (Application, Event type and payload, byte for byte) returns the Message the key was first sent with, and creates nothing. The same key with a different request fails with 422. 1 to 256 bytes of printable ASCII, unique per Tenant.\x18\x01\x82\xd3\xe4\x93\x02\x11:\x01*\"\f/v1/messages\x12r\n" +
+	"\n" +
+	"GetMessage\x12#.herald.tenant.v1.GetMessageRequest\x1a$.herald.tenant.v1.GetMessageResponse\"\x19\x82\xd3\xe4\x93\x02\x13\x12\x11/v1/messages/{id}\x12\x91\x01\n" +
+	"\fListMessages\x12%.herald.tenant.v1.ListMessagesRequest\x1a&.herald.tenant.v1.ListMessagesResponse\"2\x82\xd3\xe4\x93\x02,\x12*/v1/applications/{application_id}/messagesB\xca\x01\n" +
 	"\x14com.herald.tenant.v1B\fMessageProtoP\x01ZBgithub.com/madskrogh/herald/internal/gen/herald/tenant/v1;tenantv1\xa2\x02\x03HTX\xaa\x02\x10Herald.Tenant.V1\xca\x02\x10Herald\\Tenant\\V1\xe2\x02\x1cHerald\\Tenant\\V1\\GPBMetadata\xea\x02\x12Herald::Tenant::V1b\x06proto3"
 
 var (
@@ -249,23 +481,33 @@ func file_herald_tenant_v1_message_proto_rawDescGZIP() []byte {
 	return file_herald_tenant_v1_message_proto_rawDescData
 }
 
-var file_herald_tenant_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_herald_tenant_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_herald_tenant_v1_message_proto_goTypes = []any{
 	(*Message)(nil),               // 0: herald.tenant.v1.Message
 	(*CreateMessageRequest)(nil),  // 1: herald.tenant.v1.CreateMessageRequest
 	(*CreateMessageResponse)(nil), // 2: herald.tenant.v1.CreateMessageResponse
-	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
+	(*GetMessageRequest)(nil),     // 3: herald.tenant.v1.GetMessageRequest
+	(*GetMessageResponse)(nil),    // 4: herald.tenant.v1.GetMessageResponse
+	(*ListMessagesRequest)(nil),   // 5: herald.tenant.v1.ListMessagesRequest
+	(*ListMessagesResponse)(nil),  // 6: herald.tenant.v1.ListMessagesResponse
+	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
 }
 var file_herald_tenant_v1_message_proto_depIdxs = []int32{
-	3, // 0: herald.tenant.v1.Message.created_at:type_name -> google.protobuf.Timestamp
+	7, // 0: herald.tenant.v1.Message.created_at:type_name -> google.protobuf.Timestamp
 	0, // 1: herald.tenant.v1.CreateMessageResponse.message:type_name -> herald.tenant.v1.Message
-	1, // 2: herald.tenant.v1.MessageService.CreateMessage:input_type -> herald.tenant.v1.CreateMessageRequest
-	2, // 3: herald.tenant.v1.MessageService.CreateMessage:output_type -> herald.tenant.v1.CreateMessageResponse
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	0, // 2: herald.tenant.v1.GetMessageResponse.message:type_name -> herald.tenant.v1.Message
+	0, // 3: herald.tenant.v1.ListMessagesResponse.messages:type_name -> herald.tenant.v1.Message
+	1, // 4: herald.tenant.v1.MessageService.CreateMessage:input_type -> herald.tenant.v1.CreateMessageRequest
+	3, // 5: herald.tenant.v1.MessageService.GetMessage:input_type -> herald.tenant.v1.GetMessageRequest
+	5, // 6: herald.tenant.v1.MessageService.ListMessages:input_type -> herald.tenant.v1.ListMessagesRequest
+	2, // 7: herald.tenant.v1.MessageService.CreateMessage:output_type -> herald.tenant.v1.CreateMessageResponse
+	4, // 8: herald.tenant.v1.MessageService.GetMessage:output_type -> herald.tenant.v1.GetMessageResponse
+	6, // 9: herald.tenant.v1.MessageService.ListMessages:output_type -> herald.tenant.v1.ListMessagesResponse
+	7, // [7:10] is the sub-list for method output_type
+	4, // [4:7] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_herald_tenant_v1_message_proto_init() }
@@ -279,7 +521,7 @@ func file_herald_tenant_v1_message_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_herald_tenant_v1_message_proto_rawDesc), len(file_herald_tenant_v1_message_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

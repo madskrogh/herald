@@ -20,13 +20,16 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	MessageService_CreateMessage_FullMethodName = "/herald.tenant.v1.MessageService/CreateMessage"
+	MessageService_GetMessage_FullMethodName    = "/herald.tenant.v1.MessageService/GetMessage"
+	MessageService_ListMessages_FullMethodName  = "/herald.tenant.v1.MessageService/ListMessages"
 )
 
 // MessageServiceClient is the client API for MessageService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// MessageService accepts the Messages a Tenant sends to its Applications.
+// MessageService accepts the Messages a Tenant sends to its Applications, and
+// says where each one is.
 type MessageServiceClient interface {
 	// CreateMessage accepts a Message for one of the Tenant's Applications.
 	// Herald delivers it to each of the Application's Endpoints whose filter
@@ -40,6 +43,13 @@ type MessageServiceClient interface {
 	// FAILED_PRECONDITION (422 over REST). Keys are 1 to 256 bytes of printable
 	// ASCII, and unique per Tenant.
 	CreateMessage(ctx context.Context, in *CreateMessageRequest, opts ...grpc.CallOption) (*CreateMessageResponse, error)
+	// GetMessage returns one Message, with its status.
+	GetMessage(ctx context.Context, in *GetMessageRequest, opts ...grpc.CallOption) (*GetMessageResponse, error)
+	// ListMessages returns an Application's Messages, with their statuses but
+	// without their payloads: GetMessage returns a Message's payload. Unlike
+	// the other list calls, it returns the newest first: in descending ID
+	// order.
+	ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*ListMessagesResponse, error)
 }
 
 type messageServiceClient struct {
@@ -60,11 +70,32 @@ func (c *messageServiceClient) CreateMessage(ctx context.Context, in *CreateMess
 	return out, nil
 }
 
+func (c *messageServiceClient) GetMessage(ctx context.Context, in *GetMessageRequest, opts ...grpc.CallOption) (*GetMessageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetMessageResponse)
+	err := c.cc.Invoke(ctx, MessageService_GetMessage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *messageServiceClient) ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*ListMessagesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMessagesResponse)
+	err := c.cc.Invoke(ctx, MessageService_ListMessages_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MessageServiceServer is the server API for MessageService service.
 // All implementations must embed UnimplementedMessageServiceServer
 // for forward compatibility.
 //
-// MessageService accepts the Messages a Tenant sends to its Applications.
+// MessageService accepts the Messages a Tenant sends to its Applications, and
+// says where each one is.
 type MessageServiceServer interface {
 	// CreateMessage accepts a Message for one of the Tenant's Applications.
 	// Herald delivers it to each of the Application's Endpoints whose filter
@@ -78,6 +109,13 @@ type MessageServiceServer interface {
 	// FAILED_PRECONDITION (422 over REST). Keys are 1 to 256 bytes of printable
 	// ASCII, and unique per Tenant.
 	CreateMessage(context.Context, *CreateMessageRequest) (*CreateMessageResponse, error)
+	// GetMessage returns one Message, with its status.
+	GetMessage(context.Context, *GetMessageRequest) (*GetMessageResponse, error)
+	// ListMessages returns an Application's Messages, with their statuses but
+	// without their payloads: GetMessage returns a Message's payload. Unlike
+	// the other list calls, it returns the newest first: in descending ID
+	// order.
+	ListMessages(context.Context, *ListMessagesRequest) (*ListMessagesResponse, error)
 	mustEmbedUnimplementedMessageServiceServer()
 }
 
@@ -90,6 +128,12 @@ type UnimplementedMessageServiceServer struct{}
 
 func (UnimplementedMessageServiceServer) CreateMessage(context.Context, *CreateMessageRequest) (*CreateMessageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateMessage not implemented")
+}
+func (UnimplementedMessageServiceServer) GetMessage(context.Context, *GetMessageRequest) (*GetMessageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetMessage not implemented")
+}
+func (UnimplementedMessageServiceServer) ListMessages(context.Context, *ListMessagesRequest) (*ListMessagesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListMessages not implemented")
 }
 func (UnimplementedMessageServiceServer) mustEmbedUnimplementedMessageServiceServer() {}
 func (UnimplementedMessageServiceServer) testEmbeddedByValue()                        {}
@@ -130,6 +174,42 @@ func _MessageService_CreateMessage_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MessageService_GetMessage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetMessageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MessageServiceServer).GetMessage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MessageService_GetMessage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MessageServiceServer).GetMessage(ctx, req.(*GetMessageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MessageService_ListMessages_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMessagesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MessageServiceServer).ListMessages(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MessageService_ListMessages_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MessageServiceServer).ListMessages(ctx, req.(*ListMessagesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // MessageService_ServiceDesc is the grpc.ServiceDesc for MessageService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -140,6 +220,14 @@ var MessageService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateMessage",
 			Handler:    _MessageService_CreateMessage_Handler,
+		},
+		{
+			MethodName: "GetMessage",
+			Handler:    _MessageService_GetMessage_Handler,
+		},
+		{
+			MethodName: "ListMessages",
+			Handler:    _MessageService_ListMessages_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

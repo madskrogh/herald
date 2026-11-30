@@ -6,7 +6,8 @@ import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 import "protoc-gen-openapiv2/options/annotations.proto";
 
-// MessageService accepts the Messages a Tenant sends to its Applications.
+// MessageService accepts the Messages a Tenant sends to its Applications, and
+// says where each one is.
 service MessageService {
   // CreateMessage accepts a Message for one of the Tenant's Applications.
   // Herald delivers it to each of the Application's Endpoints whose filter
@@ -34,6 +35,19 @@ service MessageService {
       }
     };
   }
+
+  // GetMessage returns one Message, with its status.
+  rpc GetMessage(GetMessageRequest) returns (GetMessageResponse) {
+    option (google.api.http) = {get: "/v1/messages/{id}"};
+  }
+
+  // ListMessages returns an Application's Messages, with their statuses but
+  // without their payloads: GetMessage returns a Message's payload. Unlike
+  // the other list calls, it returns the newest first: in descending ID
+  // order.
+  rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse) {
+    option (google.api.http) = {get: "/v1/applications/{application_id}/messages"};
+  }
 }
 
 // Message is a single notification for one Application: an Event type and a
@@ -46,9 +60,18 @@ message Message {
   string event_type = 3;
   // A JSON document, at most 256 KiB, as text. Herald delivers it byte for
   // byte as sent; it is never parsed and re-encoded, so no number loses
-  // precision and no key changes order.
+  // precision and no key changes order. Empty in ListMessages.
   string payload = 4;
   google.protobuf.Timestamp created_at = 5;
+  // Where the Message is, as one of three lowercase strings:
+  //
+  //   - "outbox": Herald holds it, and has yet to hand it off for delivery.
+  //   - "handed_off": Herald has passed it on for delivery to its Endpoints.
+  //     A Message no Endpoint's filter matches is handed off as it is
+  //     created.
+  //   - "parked": Herald has set it aside without delivering it, because it
+  //     can't be handed off. An operator can return it to the outbox.
+  string status = 6;
 }
 
 message CreateMessageRequest {
@@ -59,4 +82,23 @@ message CreateMessageRequest {
 
 message CreateMessageResponse {
   Message message = 1;
+}
+
+message GetMessageRequest {
+  string id = 1;
+}
+
+message GetMessageResponse {
+  Message message = 1;
+}
+
+message ListMessagesRequest {
+  string application_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListMessagesResponse {
+  repeated Message messages = 1;
+  string next_page_token = 2;
 }

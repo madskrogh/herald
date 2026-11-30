@@ -321,6 +321,45 @@ func (q *Queries) GetEndpoint(ctx context.Context, arg GetEndpointParams) (Inges
 	return i, err
 }
 
+const getMessage = `-- name: GetMessage :one
+SELECT id, tenant_id, application_id, event_type, payload, created_at, handed_off_at, parked_at
+FROM ingest.messages
+WHERE tenant_id = $1 AND id = $2
+`
+
+type GetMessageParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type GetMessageRow struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	ApplicationID uuid.UUID
+	EventType     string
+	Payload       []byte
+	CreatedAt     time.Time
+	HandedOffAt   pgtype.Timestamptz
+	ParkedAt      pgtype.Timestamptz
+}
+
+// The Message as the Tenant API shows it: never its park_error (R-122).
+func (q *Queries) GetMessage(ctx context.Context, arg GetMessageParams) (GetMessageRow, error) {
+	row := q.db.QueryRow(ctx, getMessage, arg.TenantID, arg.ID)
+	var i GetMessageRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ApplicationID,
+		&i.EventType,
+		&i.Payload,
+		&i.CreatedAt,
+		&i.HandedOffAt,
+		&i.ParkedAt,
+	)
+	return i, err
+}
+
 const getMessageByIdempotencyKey = `-- name: GetMessageByIdempotencyKey :one
 SELECT id, tenant_id, application_id, event_type, payload, idempotency_key, created_at, handed_off_at, parked_at, park_error, traceparent
 FROM ingest.messages
@@ -516,6 +555,67 @@ func (q *Queries) ListEndpoints(ctx context.Context, arg ListEndpointsParams) ([
 			&i.URL,
 			&i.Filter,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessages = `-- name: ListMessages :many
+SELECT id, tenant_id, application_id, event_type, created_at, handed_off_at, parked_at
+FROM ingest.messages
+WHERE tenant_id = $1 AND application_id = $2 AND id < $3
+ORDER BY id DESC
+LIMIT $4
+`
+
+type ListMessagesParams struct {
+	TenantID      uuid.UUID
+	ApplicationID uuid.UUID
+	Before        uuid.UUID
+	MaxResults    int32
+}
+
+type ListMessagesRow struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	ApplicationID uuid.UUID
+	EventType     string
+	CreatedAt     time.Time
+	HandedOffAt   pgtype.Timestamptz
+	ParkedAt      pgtype.Timestamptz
+}
+
+// A page of the Messages of the Tenant's Application, newest first: those
+// before the ID @before, in descending ID order. The columns of GetMessage
+// but the payload, which a list leaves out (R-125).
+func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]ListMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listMessages,
+		arg.TenantID,
+		arg.ApplicationID,
+		arg.Before,
+		arg.MaxResults,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMessagesRow
+	for rows.Next() {
+		var i ListMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ApplicationID,
+			&i.EventType,
+			&i.CreatedAt,
+			&i.HandedOffAt,
+			&i.ParkedAt,
 		); err != nil {
 			return nil, err
 		}

@@ -48,6 +48,10 @@ func TestInvalidArguments(t *testing.T) {
 		{name: "empty Message payload", call: createMessage(applicationID, "invoice.paid", "", "")},
 		{name: "Message payload that isn't JSON", call: createMessage(applicationID, "invoice.paid", `{"invoice_id":`, "")},
 		{name: "Message payload of two JSON values", call: createMessage(applicationID, "invoice.paid", `{} {}`, "")},
+		{name: "Message ID not a UUID", call: getMessage("message-1")},
+		{name: "Messages of an Application ID that isn't a UUID", call: listMessages("customer-a", 0, "")},
+		{name: "Messages negative page size", call: listMessages(applicationID, -1, "")},
+		{name: "Messages page token not an ID", call: listMessages(applicationID, 0, "AAAA")},
 	}
 	for _, tr := range transports {
 		for _, tt := range tests {

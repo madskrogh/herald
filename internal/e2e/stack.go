@@ -303,6 +303,42 @@ func (t *Tenant) SendMessage(ctx context.Context, applicationID, eventType, payl
 	return resp.Message.ID, err
 }
 
+// MessageStatus returns the status the Tenant API gives the Message with the
+// given ID: outbox, handed_off or parked (R-121).
+func (t *Tenant) MessageStatus(ctx context.Context, messageID string) (string, error) {
+	path := "/v1/messages/" + messageID
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+t.apiKey)
+	data, err := t.stack.do(ctx, http.MethodGet, t.stack.apiURL+path, header, nil)
+	if err != nil {
+		return "", fmt.Errorf("GET %s: %w", path, err)
+	}
+	var resp struct {
+		Message struct {
+			Status string `json:"status"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return "", fmt.Errorf("GET %s: decode response: %w", path, err)
+	}
+	return resp.Message.Status, nil
+}
+
+// WaitMessageStatus waits until the Tenant API gives the Message with the
+// given ID the status want, and returns the last status it read.
+func (t *Tenant) WaitMessageStatus(ctx context.Context, messageID, want string) (string, error) {
+	var status string
+	err := poll(ctx, func() (bool, error) {
+		var err error
+		status, err = t.MessageStatus(ctx, messageID)
+		return status == want, err
+	})
+	if err != nil {
+		return status, fmt.Errorf("message %s: status %q, waiting for %q: %w", messageID, status, want, err)
+	}
+	return status, nil
+}
+
 // call POSTs body as JSON to path and decodes the response into resp.
 func (t *Tenant) call(ctx context.Context, path string, body any, header http.Header, resp any) error {
 	data, err := json.Marshal(body)
@@ -338,7 +374,13 @@ func (e *StatusError) Error() string {
 // post POSTs body to target with the given header, and returns the response
 // body, or a *StatusError for any status but 200 OK.
 func (s *Stack) post(ctx context.Context, target string, header http.Header, body []byte) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	return s.do(ctx, http.MethodPost, target, header, body)
+}
+
+// do makes a request with the given method, header and body to target, and
+// returns the response body, or a *StatusError for any status but 200 OK.
+func (s *Stack) do(ctx context.Context, method, target string, header http.Header, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

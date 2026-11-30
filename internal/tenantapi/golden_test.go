@@ -32,6 +32,12 @@ func TestRESTResponses(t *testing.T) {
 	var ep tenantv1.CreateEndpointResponse
 	setup.mustInvoke(t, a, key, createEndpoint(applicationID, "https://example.com/a", nil), &ep)
 	epID := ep.GetEndpoint().GetId()
+	// Two Messages, one handed off, so the files show a status other than
+	// the one a new Message has.
+	var older, newer tenantv1.CreateMessageResponse
+	setup.mustInvoke(t, a, key, createMessage(applicationID, "invoice.paid", payload, ""), &older)
+	setup.mustInvoke(t, a, key, createMessage(applicationID, "invoice.voided", payload, ""), &newer)
+	a.handOff(t, []string{older.GetMessage().GetId()}, nil)
 
 	// One normalizer for every response, so that an ID gets the same
 	// placeholder in every golden file.
@@ -53,6 +59,9 @@ func TestRESTResponses(t *testing.T) {
 		{name: "unauthenticated", noAuth: true, call: getApplication(applicationID)},
 		{name: "not_found", call: getApplication("0193a1b2-0000-7000-8000-000000000000")},
 		{name: "invalid_argument", call: createEndpoint(applicationID, "https://example.com/b", []string{"invoice..paid"})},
+		{name: "get_message", call: getMessage(older.GetMessage().GetId())},
+		// Before create_message, so the list holds only the two above.
+		{name: "list_messages", call: listMessages(applicationID, 0, "")},
 		{name: "create_message", call: createMessage(applicationID, "invoice.paid", payload, "order-1")},
 		// After create_message, which sent the key with another Event type.
 		{name: "idempotency_key_reused", call: createMessage(applicationID, "invoice.refunded", payload, "order-1")},

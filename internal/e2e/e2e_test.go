@@ -178,6 +178,22 @@ func TestMessageIsDeliveredSigned(t *testing.T) {
 	waitOneDelivery(ctx, t, messageID, e2e.StateSucceeded)
 }
 
+// TestMessageIsHandedOffThroughTheAPI checks that a Message's status
+// follows the real relay: handed_off once the relay hands it off (R-121).
+// The relay may hand it off before the first read, so the test doesn't
+// wait to see outbox; the integration tests in internal/tenantapi do.
+func TestMessageIsHandedOffThroughTheAPI(t *testing.T) {
+	t.Parallel()
+	ctx, tenant, app := setup(t)
+	ep := stack.Endpoints.NewEndpoint(endpointtest.Succeed())
+	createEndpoint(ctx, t, tenant, app, ep)
+
+	messageID := sendMessage(ctx, t, tenant, app, `{"invoice": 42}`, "")
+	if _, err := tenant.WaitMessageStatus(ctx, messageID, "handed_off"); err != nil {
+		t.Fatalf("WaitMessageStatus: %v", err)
+	}
+}
+
 func TestFailedAttemptsAreRetriedWithTheSameWebhookID(t *testing.T) {
 	t.Parallel()
 	ctx, tenant, app := setup(t)

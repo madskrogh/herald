@@ -1,0 +1,21 @@
+{
+  "messages": [
+    {
+      "id": "ID_6",
+      "application_id": "ID_1",
+      "event_type": "invoice.voided",
+      "payload": "",
+      "created_at": "TIMESTAMP",
+      "status": "outbox"
+    },
+    {
+      "id": "ID_5",
+      "application_id": "ID_1",
+      "event_type": "invoice.paid",
+      "payload": "",
+      "created_at": "TIMESTAMP",
+      "status": "handed_off"
+    }
+  ],
+  "next_page_token": ""
+}
