@@ -122,6 +122,17 @@ Why: the two services are rolled out one after the other, so for a while each ru
 | change a field's number or type | no |
 | remove a field without reserving its number | no |
 
+### R-119 · planned
+
+Beyond R-58's encoding, a change to the relay MUST keep setting every field of `herald.handoff.v1` that the dispatcher of the release before it requires, with a value that dispatcher accepts.
+
+Why: a dispatcher rejects a Batch it can't read, and the relay parks the Messages a dispatcher rejects (R-59), so during a rollout a value the older dispatcher can't read would park Messages, not just delay them. A wire-compatible change can still do it, for example by leaving a Message's ID empty in favour of a new field. Nothing checks it yet: the check on R-58 reads only the encoding.
+
+| Change to the relay | Allowed |
+|---|---|
+| set a new field as well as the old ones | yes |
+| leave a Message's, Tenant's, Delivery's or Endpoint's ID empty | no |
+
 ## Deploying, starting and stopping
 
 ### R-100 · planned
