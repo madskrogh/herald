@@ -57,7 +57,14 @@ func finalState(ctx context.Context, stack *e2e.Stack, obs Observations) (FinalS
 			state.Messages = append(state.Messages, MessageStatus{ID: id, Status: m.Status})
 		}
 	}
+	// A Message listed more than once is read once, so that CheckFinalState
+	// reports the repeat rather than duplicate Deliveries.
+	read := map[uuid.UUID]bool{}
 	for _, m := range state.Messages {
+		if read[m.ID] {
+			continue
+		}
+		read[m.ID] = true
 		deliveries, err := stack.MessageDeliveries(ctx, m.ID)
 		if err != nil {
 			return FinalState{}, err
@@ -74,8 +81,10 @@ func finalState(ctx context.Context, stack *e2e.Stack, obs Observations) (FinalS
 //     Delivery's Endpoint received;
 //   - outbox: R-1 and R-59, given that the scenario sends no Message a
 //     dispatcher refuses, so none may be parked, read in the status the
-//     Tenant API gives each Message, which R-121 holds to its three values;
-//   - duplicates: R-38, and R-1's one Delivery per matching Endpoint.
+//     Tenant API gives each Message, which R-121 holds to its three values,
+//     and with every Message the scenario sent listed (R-123);
+//   - duplicates: R-38, R-1's one Delivery per matching Endpoint, and no
+//     Message listed twice (R-24).
 //
 // Each rule also fails when the run gives it nothing to check.
 func CheckFinalState(obs Observations, state FinalState) []Violation {
@@ -117,11 +126,17 @@ func CheckFinalState(obs Observations, state FinalState) []Violation {
 		nothing(ruleOutbox, "Messages listed by the Tenant API")
 		nothing(ruleDuplicates, "Messages listed by the Tenant API")
 	}
+	listed := map[uuid.UUID]bool{}
 	for _, m := range state.Messages {
 		subject := m.ID.String()
 		if names := sentBy[m.ID]; len(names) > 0 {
 			subject = names[0]
 		}
+		if listed[m.ID] {
+			add(ruleDuplicates, subject, fmt.Sprintf("Message %s is listed more than once", m.ID))
+			continue
+		}
+		listed[m.ID] = true
 		switch m.Status {
 		case "parked":
 			add(ruleOutbox, subject, fmt.Sprintf("Message %s is Parked, though the scenario sends none that a dispatcher rejects", m.ID))
@@ -133,6 +148,11 @@ func CheckFinalState(obs Observations, state FinalState) []Violation {
 		}
 		if len(sentBy[m.ID]) == 0 {
 			add(ruleDuplicates, subject, "a Message the scenario didn't send")
+		}
+	}
+	for id, names := range sentBy {
+		if !listed[id] {
+			add(ruleOutbox, names[0], fmt.Sprintf("Message %s isn't listed by the Tenant API", id))
 		}
 	}
 

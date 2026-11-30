@@ -102,6 +102,20 @@ func TestCheckFinalStateNamesWhatBroke(t *testing.T) {
 			want: []violation{{"outbox", "m002"}},
 		},
 		{
+			name: "a Message sent that the Tenant API doesn't list",
+			breakIt: func(_ *scenario.Observations, state *scenario.FinalState) {
+				state.Messages = state.Messages[:1]
+			},
+			want: []violation{{"outbox", "m002"}},
+		},
+		{
+			name: "a Message the Tenant API lists twice",
+			breakIt: func(_ *scenario.Observations, state *scenario.FinalState) {
+				state.Messages = append(state.Messages, state.Messages[1])
+			},
+			want: []violation{{"duplicates", "m002"}},
+		},
+		{
 			name: "a repeated Idempotency-Key that created a second Message",
 			breakIt: func(obs *scenario.Observations, state *scenario.FinalState) {
 				obs.Sent["m003"] = scenario.Sent{ID: extra}
