@@ -313,7 +313,7 @@ func (t *Tenant) MessageStatus(ctx context.Context, messageID string) (string, e
 			Status string `json:"status"`
 		} `json:"message"`
 	}
-	err := t.get(ctx, "/v1/messages/"+messageID, nil, &resp)
+	err := t.request(ctx, http.MethodGet, "/v1/messages/"+messageID, nil, nil, nil, &resp)
 	return resp.Message.Status, err
 }
 
@@ -342,15 +342,20 @@ type Message struct {
 // ListMessages lists the Messages of an Application, in the order the Tenant
 // API returns them (R-123), asking for pageSize at a time and following
 // next_page_token to the last page (R-24). A pageSize of 0 lets Herald
-// choose (R-25).
+// choose (R-25). It fails if a page's next_page_token is the token that
+// asked for it, which would never reach the last page.
 func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSize int) ([]Message, error) {
 	path := "/v1/applications/" + applicationID + "/messages"
 	var messages []Message
 	pageToken := ""
 	for {
 		query := url.Values{}
-		query.Set("page_size", strconv.Itoa(pageSize))
-		query.Set("page_token", pageToken)
+		if pageSize != 0 {
+			query.Set("page_size", strconv.Itoa(pageSize))
+		}
+		if pageToken != "" {
+			query.Set("page_token", pageToken)
+		}
 		var resp struct {
 			Messages []struct {
 				ID     string `json:"id"`
@@ -358,36 +363,20 @@ func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSiz
 			} `json:"messages"`
 			NextPageToken string `json:"next_page_token"`
 		}
-		if err := t.get(ctx, path, query, &resp); err != nil {
+		if err := t.request(ctx, http.MethodGet, path, query, nil, nil, &resp); err != nil {
 			return nil, err
 		}
 		for _, m := range resp.Messages {
 			messages = append(messages, Message(m))
 		}
-		if resp.NextPageToken == "" {
+		switch resp.NextPageToken {
+		case "":
 			return messages, nil
+		case pageToken:
+			return nil, fmt.Errorf("GET %s: page_token %q returned itself as next_page_token", path, pageToken)
 		}
 		pageToken = resp.NextPageToken
 	}
-}
-
-// get GETs path with the query parameters in query, if any, and decodes the
-// response into resp.
-func (t *Tenant) get(ctx context.Context, path string, query url.Values, resp any) error {
-	target := t.stack.apiURL + path
-	if len(query) > 0 {
-		target += "?" + query.Encode()
-	}
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+t.apiKey)
-	data, err := t.stack.do(ctx, http.MethodGet, target, header, nil)
-	if err != nil {
-		return fmt.Errorf("GET %s: %w", path, err)
-	}
-	if err := json.Unmarshal(data, resp); err != nil {
-		return fmt.Errorf("GET %s: decode response: %w", path, err)
-	}
-	return nil
 }
 
 // call POSTs body as JSON to path and decodes the response into resp.
@@ -400,14 +389,28 @@ func (t *Tenant) call(ctx context.Context, path string, body any, header http.He
 	if header == nil {
 		header = http.Header{}
 	}
-	header.Set("Authorization", "Bearer "+t.apiKey)
 	header.Set("Content-Type", "application/json")
-	data, err = t.stack.post(ctx, t.stack.apiURL+path, header, data)
+	return t.request(ctx, http.MethodPost, path, nil, header, data, resp)
+}
+
+// request makes a request with the Tenant's API key to path, with the query
+// parameters in query, if any, and decodes the response into resp. Its
+// errors name the method, the path and the query.
+func (t *Tenant) request(ctx context.Context, method, path string, query url.Values, header http.Header, body []byte, resp any) error {
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	header = header.Clone()
+	if header == nil {
+		header = http.Header{}
+	}
+	header.Set("Authorization", "Bearer "+t.apiKey)
+	data, err := t.stack.do(ctx, method, t.stack.apiURL+path, header, body)
 	if err != nil {
-		return fmt.Errorf("POST %s: %w", path, err)
+		return fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	if err := json.Unmarshal(data, resp); err != nil {
-		return fmt.Errorf("POST %s: decode response: %w", path, err)
+		return fmt.Errorf("%s %s: decode response: %w", method, path, err)
 	}
 	return nil
 }
