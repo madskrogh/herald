@@ -53,6 +53,7 @@ func TestChecksApart(t *testing.T) {
 					"scripts/checks_apart_test.go",
 					"docs/testing.md",
 					"spec/postgres-columns.md",
+					"internal/e2e/postgres/schema/embed.go",
 					"internal/pgcolumns/pgcolumns.go",
 					"internal/pgcolumns/pgcolumnsdb/queries.sql.go",
 				)

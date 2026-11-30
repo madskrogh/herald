@@ -43,7 +43,7 @@ kind() {
     # generates from them. A renamed span attribute changes them. The
     # end-to-end tests' Go code isn't here: a feature adds its end-to-end
     # tests with its code.
-    internal/e2e/*.sql | internal/e2e/e2edb/*) echo check ;;
+    internal/e2e/*.sql | internal/e2e/postgres/schema/* | internal/e2e/e2edb/*) echo check ;;
     # The Postgres column list: the columns the scenario's harness may read
     # and write, which Herald's migrations are held to on its behalf (R-84,
     # R-85), and the code that holds them to it. The harness schema must
