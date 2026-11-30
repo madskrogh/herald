@@ -25,9 +25,16 @@ var finalStateRules = []string{ruleFinalState, ruleOutbox, ruleDuplicates}
 type FinalState struct {
 	// Messages are every Message of the run's Applications, with the status
 	// the Tenant API gives each.
-	Messages []e2e.Message
+	Messages []MessageStatus
 	// Deliveries are every Delivery of those Messages, in Postgres.
 	Deliveries []e2e.Delivery
+}
+
+// MessageStatus is a Message's ID and the status the Tenant API gives it:
+// outbox, handed_off or parked (R-121).
+type MessageStatus struct {
+	ID     uuid.UUID
+	Status string
 }
 
 // finalState reads where a finished run left its Messages and Deliveries:
@@ -42,14 +49,16 @@ func finalState(ctx context.Context, stack *e2e.Stack, obs Observations) (FinalS
 		if err != nil {
 			return FinalState{}, fmt.Errorf("list the messages of application %s: %w", name, err)
 		}
-		state.Messages = append(state.Messages, messages...)
+		for _, m := range messages {
+			id, err := uuid.Parse(m.ID)
+			if err != nil {
+				return FinalState{}, fmt.Errorf("application %s: message ID %q: %w", name, m.ID, err)
+			}
+			state.Messages = append(state.Messages, MessageStatus{ID: id, Status: m.Status})
+		}
 	}
 	for _, m := range state.Messages {
-		id, err := uuid.Parse(m.ID)
-		if err != nil {
-			return FinalState{}, fmt.Errorf("message %q: %w", m.ID, err)
-		}
-		deliveries, err := stack.MessageDeliveries(ctx, id)
+		deliveries, err := stack.MessageDeliveries(ctx, m.ID)
 		if err != nil {
 			return FinalState{}, err
 		}
@@ -65,7 +74,7 @@ func finalState(ctx context.Context, stack *e2e.Stack, obs Observations) (FinalS
 //     Delivery's Endpoint received;
 //   - outbox: R-1 and R-59, given that the scenario sends no Message a
 //     dispatcher refuses, so none may be parked, read in the status the
-//     Tenant API gives each Message (R-121);
+//     Tenant API gives each Message, which R-121 holds to its three values;
 //   - duplicates: R-38, and R-1's one Delivery per matching Endpoint.
 //
 // Each rule also fails when the run gives it nothing to check.
@@ -96,12 +105,11 @@ func CheckFinalState(obs Observations, state FinalState) []Violation {
 
 	// sentBy maps each Message ID Herald returned to the names of the
 	// Messages it was returned for.
-	sentBy := map[string][]string{}
+	sentBy := map[uuid.UUID][]string{}
 	for _, phase := range obs.Scenario.Phases {
 		for _, m := range phase.Messages {
 			if sent, ok := obs.Sent[m.Name]; ok && sent.Status == 0 {
-				id := sent.ID.String()
-				sentBy[id] = append(sentBy[id], m.Name)
+				sentBy[sent.ID] = append(sentBy[sent.ID], m.Name)
 			}
 		}
 	}
@@ -110,7 +118,7 @@ func CheckFinalState(obs Observations, state FinalState) []Violation {
 		nothing(ruleDuplicates, "Messages listed by the Tenant API")
 	}
 	for _, m := range state.Messages {
-		subject := m.ID
+		subject := m.ID.String()
 		if names := sentBy[m.ID]; len(names) > 0 {
 			subject = names[0]
 		}

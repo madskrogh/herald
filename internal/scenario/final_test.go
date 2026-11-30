@@ -13,8 +13,8 @@ import (
 )
 
 // finalRun returns edgeRun with a third Message, m003, sent again with
-// m001's Idempotency-Key, and the final state that run leaves: its Messages as the Tenant API
-// lists them, and its Deliveries in Postgres.
+// m001's Idempotency-Key, and the final state that run leaves: its
+// Messages as the Tenant API lists them, and its Deliveries in Postgres.
 func finalRun() (scenario.Observations, scenario.FinalState) {
 	obs := edgeRun()
 	m1 := &obs.Scenario.Phases[0].Messages[0]
@@ -24,9 +24,9 @@ func finalRun() (scenario.Observations, scenario.FinalState) {
 	obs.Scenario.Phases[0].Messages = append(obs.Scenario.Phases[0].Messages, m3)
 	obs.Sent["m003"] = scenario.Sent{ID: edgeM1}
 	state := scenario.FinalState{
-		Messages: []e2e.Message{
-			{ID: edgeM1.String(), Status: "handed_off"},
-			{ID: edgeM2.String(), Status: "handed_off"},
+		Messages: []scenario.MessageStatus{
+			{ID: edgeM1, Status: "handed_off"},
+			{ID: edgeM2, Status: "handed_off"},
 		},
 		Deliveries: obs.Deliveries,
 	}
@@ -105,7 +105,7 @@ func TestCheckFinalStateNamesWhatBroke(t *testing.T) {
 			name: "a repeated Idempotency-Key that created a second Message",
 			breakIt: func(obs *scenario.Observations, state *scenario.FinalState) {
 				obs.Sent["m003"] = scenario.Sent{ID: extra}
-				state.Messages = append(state.Messages, e2e.Message{ID: extra.String(), Status: "handed_off"})
+				state.Messages = append(state.Messages, scenario.MessageStatus{ID: extra, Status: "handed_off"})
 			},
 			want: []violation{{"duplicates", "m003"}},
 		},

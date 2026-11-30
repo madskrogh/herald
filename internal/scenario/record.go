@@ -19,10 +19,8 @@ import (
 // normalised.
 type Observations struct {
 	Scenario Scenario
-	// TenantID is the ID of the Tenant the run created and sent as.
-	TenantID uuid.UUID
-	// Tenant is that Tenant, through which the final state of its Messages
-	// is read.
+	// Tenant is the Tenant the run created and sent as, through which the
+	// final state of its Messages is read.
 	Tenant *e2e.Tenant
 	// ApplicationIDs holds the ID of each Application the run created, by
 	// name.

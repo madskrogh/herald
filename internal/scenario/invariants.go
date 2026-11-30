@@ -183,7 +183,7 @@ func SettledSpans(ctx context.Context, stack *e2e.Stack, obs Observations) ([]e2
 	var spans []e2e.Span
 	err := settle(ctx, func() (bool, error) {
 		var err error
-		spans, err = stack.RunSpans(ctx, obs.TenantID.String())
+		spans, err = stack.RunSpans(ctx, obs.Tenant.ID.String())
 		if err != nil {
 			return false, fmt.Errorf("read the run's spans: %w", err)
 		}
