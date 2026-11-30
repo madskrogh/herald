@@ -419,7 +419,7 @@ func TestRelayParksNothingWhenTheDispatcherFailsDuringTheSearch(t *testing.T) {
 	failing := env.respond(t, env.subject, func(batch *handoffv1.Batch) *handoffv1.BatchReply {
 		switch batches.Add(1) {
 		case 1:
-			return &handoffv1.BatchReply{Committed: false, Error: "payload violates a constraint", Rejected: true}
+			return rejection("payload violates a constraint")
 		case 2:
 			return env.forward(t, dispatcherSubject, batch)
 		default:
@@ -515,7 +515,7 @@ func TestRelayHandsOffAMessageAnOperatorUnparks(t *testing.T) {
 	var fixed atomic.Bool
 	env.respond(t, env.subject, func(batch *handoffv1.Batch) *handoffv1.BatchReply {
 		if !fixed.Load() {
-			return &handoffv1.BatchReply{Committed: false, Error: "payload violates a constraint", Rejected: true}
+			return rejection("payload violates a constraint")
 		}
 		return env.forward(t, dispatcherSubject, batch)
 	})
@@ -1190,8 +1190,7 @@ func runOnceInBackground(t *testing.T, relay *outbox.Relay) <-chan roundResult {
 
 // rejecting puts a dispatcher behind the test's subject that rejects, with
 // reason, every Batch that holds one of the bad Messages, as a database
-// constraint would, saying it rejects it for what it holds, and stores the
-// rest. It returns how many Batches it has
+// constraint would, and stores the rest. It returns how many Batches it has
 // rejected.
 func (e *env) rejecting(t *testing.T, reason string, bad ...uuid.UUID) *atomic.Int32 {
 	t.Helper()
@@ -1202,12 +1201,18 @@ func (e *env) rejecting(t *testing.T, reason string, bad ...uuid.UUID) *atomic.I
 		for _, m := range batch.GetMessages() {
 			if slices.ContainsFunc(bad, func(id uuid.UUID) bool { return id.String() == m.GetId() }) {
 				rejected.Add(1)
-				return &handoffv1.BatchReply{Committed: false, Error: reason, Rejected: true}
+				return rejection(reason)
 			}
 		}
 		return e.forward(t, dispatcherSubject, batch)
 	})
 	return &rejected
+}
+
+// rejection is a dispatcher's reply to a Batch it rejects, with reason, for
+// what it holds.
+func rejection(reason string) *handoffv1.BatchReply {
+	return &handoffv1.BatchReply{Committed: false, Error: reason, Rejected: true}
 }
 
 // forward sends batch to subject, as the relay would, and returns the reply.

@@ -148,16 +148,16 @@ func (in *Intake) storeBatch(ctx context.Context, data []byte) error {
 	for _, span := range spans {
 		telemetry.End(span, outcome, err)
 	}
-	if refusesContent(err) {
+	if rejectsContent(err) {
 		return rejectedError{err}
 	}
 	return err
 }
 
-// refusesContent reports whether err is Postgres refusing what it was given:
+// rejectsContent reports whether err is Postgres rejecting what it was given:
 // invalid data (SQLSTATE class 22) or a broken constraint (class 23). Those
 // come back for the same rows whatever the state of the database.
-func refusesContent(err error) bool {
+func rejectsContent(err error) bool {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		return false

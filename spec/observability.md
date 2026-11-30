@@ -146,6 +146,8 @@ Why: an error on a span is what a developer looking for a problem searches for. 
 | `attempt` | `not_recorded` | Postgres didn't confirm the Attempt was recorded (R-17) |
 | `handoff`, `handoff.batch` | `failed` | NATS, Postgres or a dispatcher failed, such as in a fault [latency.md](latency.md) names |
 | `store_deliveries` | `failed` | as for `handoff` |
+| `handoff` | `parked` | a dispatcher rejected the Message alone, or it is too large to hand off (R-59) |
+| `store_deliveries` | `failed` | the dispatcher rejected the Batch for what it holds (R-59) |
 | `tenant_api.call` | the gRPC status code a requirement of [tenant-api.md](tenant-api.md) fails the call with | the call failed as that requirement says, such as `FailedPrecondition` for an Idempotency-Key used with another request (R-39) |
 | any | any | none: no error, and a status other than an error |
 
