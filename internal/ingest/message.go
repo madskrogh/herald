@@ -63,7 +63,22 @@ func (s *Store) Message(ctx context.Context, tenantID, id uuid.UUID) (Message, e
 	if err != nil {
 		return Message{}, fmt.Errorf("get message %s: %w", id, err)
 	}
-	return toMessage(row), nil
+	return toShownMessage(row), nil
+}
+
+// toShownMessage converts a Message as GetMessage and ListMessages read it:
+// without its park_error, which stays for operators (R-122).
+func toShownMessage(row ingestdb.GetMessageRow) Message {
+	return Message{
+		ID:            row.ID,
+		TenantID:      row.TenantID,
+		ApplicationID: row.ApplicationID,
+		EventType:     row.EventType,
+		Payload:       row.Payload,
+		CreatedAt:     row.CreatedAt,
+		HandedOffAt:   row.HandedOffAt.Time, // Zero when NULL.
+		ParkedAt:      row.ParkedAt.Time,    // Zero when NULL.
+	}
 }
 
 // ListMessages returns up to maxResults of the Messages of the Tenant's
@@ -85,7 +100,8 @@ func (s *Store) ListMessages(ctx context.Context, tenantID, applicationID, befor
 	}
 	messages := make([]Message, len(rows))
 	for i, row := range rows {
-		messages[i] = toMessage(row)
+		// The queries read the same columns.
+		messages[i] = toShownMessage(ingestdb.GetMessageRow(row))
 	}
 	return messages, nil
 }

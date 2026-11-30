@@ -411,7 +411,7 @@ Why: the error describes Herald's internals, and is for operators ([R-60](delive
 
 A list Messages call MUST return the Messages of one of the Tenant's Applications, newest first: in descending ID order, which is about the order they were created in. It pages as every list call does (R-24, R-62, R-63, R-25).
 
-Why: a Tenant looking for a Message usually wants a recent one. Listing per Application, not per Tenant, follows how Tenants find Messages: by the customer they were sent for. Paging by ID keeps each page one index scan, and a Message created while a client pages shows only from the first page, so it never shifts the pages after.
+Why: a Tenant looking for a Message usually wants a recent one. Listing per Application, not per Tenant, follows how Tenants find Messages: by the customer they were sent for. Paging by ID keeps each page one index scan, and each page starts below the last ID of the page before, so a Message created while a client pages never moves one it has yet to read onto a page it has read.
 
 | Messages created, in order | `page_size` | Pages returned |
 |---|---|---|

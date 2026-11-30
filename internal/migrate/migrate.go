@@ -97,6 +97,10 @@ func lock(ctx context.Context, conn *sql.Conn, name string) error {
 	for {
 		var locked bool
 		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(hashtext($1))", name).Scan(&locked); err != nil {
+			if ctx.Err() != nil {
+				// Stopped mid-query: report why, as the wait below does.
+				return context.Cause(ctx)
+			}
 			return err
 		}
 		if locked {

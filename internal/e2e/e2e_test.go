@@ -179,8 +179,9 @@ func TestMessageIsDeliveredSigned(t *testing.T) {
 }
 
 // TestMessageIsHandedOffThroughTheAPI checks that a Message's status
-// follows the real relay: outbox when it is created, then handed_off
-// (R-121).
+// follows the real relay: handed_off once the relay hands it off (R-121).
+// The relay may hand it off before the first read, so the test doesn't
+// wait to see outbox; the integration tests in internal/tenantapi do.
 func TestMessageIsHandedOffThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	ctx, tenant, app := setup(t)

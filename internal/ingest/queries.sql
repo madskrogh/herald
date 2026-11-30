@@ -111,14 +111,16 @@ FROM ingest.messages
 WHERE tenant_id = @tenant_id AND idempotency_key = @idempotency_key::text;
 
 -- name: GetMessage :one
-SELECT *
+-- The Message as the Tenant API shows it: never its park_error (R-122).
+SELECT id, tenant_id, application_id, event_type, payload, created_at, handed_off_at, parked_at
 FROM ingest.messages
 WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ListMessages :many
 -- A page of the Messages of the Tenant's Application, newest first: those
--- before the ID @before, in descending ID order.
-SELECT *
+-- before the ID @before, in descending ID order. The same columns as
+-- GetMessage.
+SELECT id, tenant_id, application_id, event_type, payload, created_at, handed_off_at, parked_at
 FROM ingest.messages
 WHERE tenant_id = @tenant_id AND application_id = @application_id AND id < @before
 ORDER BY id DESC

@@ -76,21 +76,36 @@ func TestParkedMessageHidesTheDispatchersError(t *testing.T) {
 
 	// Over REST, so the search covers every field's JSON name and value,
 	// including any the protos don't decode.
-	for _, c := range []call{getMessage(id), listMessages(applicationID, 0, "")} {
+	parts := []string{parkError, "SQLSTATE", "park_error", "parked_at"}
+	found := func(c call) []string {
+		t.Helper()
 		code, body := doREST(t, a, "Bearer "+key, c)
 		if code != codes.OK {
 			t.Fatalf("%s: %s, want OK", c.grpcMethod, code)
 		}
-		// Positive control: the search finds what the response does hold,
-		// so finding nothing below means the error isn't there.
-		if !strings.Contains(string(body), `"parked"`) {
-			t.Fatalf("%s: response doesn't hold the Message's status: %s", c.grpcMethod, body)
-		}
-		for _, part := range []string{parkError, "SQLSTATE", "park_error", "parked_at"} {
+		var held []string
+		for _, part := range parts {
 			if strings.Contains(string(body), part) {
-				t.Errorf("%s: response holds %q: %s", c.grpcMethod, part, body)
+				held = append(held, part)
 			}
 		}
+		return held
+	}
+	for _, c := range []call{getMessage(id), listMessages(applicationID, 0, "")} {
+		if held := found(c); len(held) != 0 {
+			t.Errorf("%s: response holds %q", c.grpcMethod, held)
+		}
+	}
+
+	// Positive control: a Message whose payload holds every part, under
+	// another Application, so the search finds each one where it is there.
+	var other tenantv1.CreateApplicationResponse
+	setup.mustInvoke(t, a, key, createApplication("Customer B"), &other)
+	control := `{"park_error": ` + jsonString(parkError) + `, "parked_at": null}`
+	var echoed tenantv1.CreateMessageResponse
+	setup.mustInvoke(t, a, key, createMessage(other.GetApplication().GetId(), "invoice.paid", control, ""), &echoed)
+	if diff := cmp.Diff(parts, found(getMessage(echoed.GetMessage().GetId()))); diff != "" {
+		t.Errorf("search of a response that holds every part (-want +got):\n%s", diff)
 	}
 }
 
@@ -207,6 +222,20 @@ func TestListMessages(t *testing.T) {
 				want := [][]string{{"message.c", "message.b"}, {"message.a"}}
 				if diff := cmp.Diff(want, got); diff != "" {
 					t.Errorf("pages of Event types (-want +got):\n%s", diff)
+				}
+			})
+
+			// R-63: a token in the form Herald issues starts the page below
+			// its ID, even the nil UUID, below which there is nothing.
+			t.Run("a token for the nil UUID is the end of the list", func(t *testing.T) {
+				t.Parallel()
+				var page tenantv1.ListMessagesResponse
+				tr.mustInvoke(t, a, key, listMessages(first, 0, "AAAAAAAAAAAAAAAAAAAAAA"), &page)
+				if got := eventTypes(&page); len(got) != 0 {
+					t.Errorf("Event types = %q, want none", got)
+				}
+				if page.GetNextPageToken() != "" {
+					t.Errorf("next_page_token = %q, want none", page.GetNextPageToken())
 				}
 			})
 
