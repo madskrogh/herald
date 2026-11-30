@@ -33,19 +33,20 @@ const (
 // Faults it injects are undone before it returns, whether it fails or not.
 func Run(ctx context.Context, stack *e2e.Stack, compose Compose, s Scenario, logger *slog.Logger) (Observations, error) {
 	obs := Observations{
-		Scenario:     s,
-		Sent:         map[string]Sent{},
-		EndpointURLs: map[string]string{},
-		EndpointIDs:  map[uuid.UUID]string{},
-		Recorded:     map[uuid.UUID]int{},
+		Scenario:       s,
+		ApplicationIDs: map[string]string{},
+		Sent:           map[string]Sent{},
+		EndpointURLs:   map[string]string{},
+		EndpointIDs:    map[uuid.UUID]string{},
+		Recorded:       map[uuid.UUID]int{},
 	}
 	tenant, err := stack.NewTenant(ctx, "scenario")
 	if err != nil {
 		return Observations{}, fmt.Errorf("create tenant: %w", err)
 	}
-	obs.TenantID = tenant.ID
+	obs.TenantID, obs.Tenant = tenant.ID, tenant
 	r := &runner{stack: stack, compose: compose, tenant: tenant, obs: &obs, logger: logger,
-		appIDs: map[string]string{}, endpoints: map[string]*endpointtest.Endpoint{}}
+		endpoints: map[string]*endpointtest.Endpoint{}}
 	if err := r.create(ctx); err != nil {
 		return Observations{}, err
 	}
@@ -72,9 +73,7 @@ type runner struct {
 	tenant  *e2e.Tenant
 	obs     *Observations
 	logger  *slog.Logger
-	// appIDs holds the ID of each Application, by name, and endpoints the
-	// fake behind each Endpoint.
-	appIDs    map[string]string
+	// endpoints holds the fake behind each Endpoint.
 	endpoints map[string]*endpointtest.Endpoint
 }
 
@@ -85,7 +84,7 @@ func (r *runner) create(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("create application %s: %w", app.Name, err)
 		}
-		r.appIDs[app.Name] = appID
+		r.obs.ApplicationIDs[app.Name] = appID
 		for _, ep := range app.Endpoints {
 			var fake *endpointtest.Endpoint
 			if ep.Behaviour == TLSError {
@@ -186,7 +185,7 @@ func (r *runner) send(ctx context.Context, messages []Message) error {
 			}
 		}
 		at := time.Now()
-		id, err := r.tenant.SendMessage(ctx, r.appIDs[m.Application], m.EventType, m.Payload, m.IdempotencyKey)
+		id, err := r.tenant.SendMessage(ctx, r.obs.ApplicationIDs[m.Application], m.EventType, m.Payload, m.IdempotencyKey)
 		// A 4xx is Herald refusing the Message, an outcome to compare. A 5xx
 		// is the stack failing, which fails the run instead.
 		var refused *e2e.StatusError

@@ -21,6 +21,12 @@ type Observations struct {
 	Scenario Scenario
 	// TenantID is the ID of the Tenant the run created and sent as.
 	TenantID uuid.UUID
+	// Tenant is that Tenant, through which the final state of its Messages
+	// is read.
+	Tenant *e2e.Tenant
+	// ApplicationIDs holds the ID of each Application the run created, by
+	// name.
+	ApplicationIDs map[string]string
 	// Sent is what the Tenant API answered to each Message, by name.
 	Sent map[string]Sent
 	// EndpointURLs names each Endpoint by its URL, and EndpointIDs by its ID.

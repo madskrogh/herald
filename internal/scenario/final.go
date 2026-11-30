@@ -1,7 +1,9 @@
 package scenario
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -19,12 +21,41 @@ const (
 
 var finalStateRules = []string{ruleFinalState, ruleOutbox, ruleDuplicates}
 
-// FinalState is where a run left its Messages in Postgres.
+// FinalState is where a run left its Messages and Deliveries.
 type FinalState struct {
-	// Messages are every Message of the run's Tenant.
-	Messages []e2e.MessageStatus
-	// Deliveries are every Delivery of those Messages.
+	// Messages are every Message of the run's Applications, with the status
+	// the Tenant API gives each.
+	Messages []e2e.Message
+	// Deliveries are every Delivery of those Messages, in Postgres.
 	Deliveries []e2e.Delivery
+}
+
+// finalState reads where a finished run left its Messages and Deliveries:
+// the Messages of each of its Applications through the Tenant API, and
+// their Deliveries from Postgres. The run's Tenant is new and creates every
+// Application itself, so its Applications' Messages are every Message it
+// has.
+func finalState(ctx context.Context, stack *e2e.Stack, obs Observations) (FinalState, error) {
+	var state FinalState
+	for _, name := range slices.Sorted(maps.Keys(obs.ApplicationIDs)) {
+		messages, err := obs.Tenant.ListMessages(ctx, obs.ApplicationIDs[name], 0)
+		if err != nil {
+			return FinalState{}, fmt.Errorf("list the messages of application %s: %w", name, err)
+		}
+		state.Messages = append(state.Messages, messages...)
+	}
+	for _, m := range state.Messages {
+		id, err := uuid.Parse(m.ID)
+		if err != nil {
+			return FinalState{}, fmt.Errorf("message %q: %w", m.ID, err)
+		}
+		deliveries, err := stack.MessageDeliveries(ctx, id)
+		if err != nil {
+			return FinalState{}, err
+		}
+		state.Deliveries = append(state.Deliveries, deliveries...)
+	}
+	return state, nil
 }
 
 // CheckFinalState checks the requirements that show in where a run left its
@@ -33,7 +64,8 @@ type FinalState struct {
 //   - final state: R-7, R-9, R-12 and R-13, against the last Attempt each
 //     Delivery's Endpoint received;
 //   - outbox: R-1 and R-59, given that the scenario sends no Message a
-//     dispatcher refuses, so none may be parked;
+//     dispatcher refuses, so none may be parked, read in the status the
+//     Tenant API gives each Message (R-121);
 //   - duplicates: R-38, and R-1's one Delivery per matching Endpoint.
 //
 // Each rule also fails when the run gives it nothing to check.
@@ -64,28 +96,32 @@ func CheckFinalState(obs Observations, state FinalState) []Violation {
 
 	// sentBy maps each Message ID Herald returned to the names of the
 	// Messages it was returned for.
-	sentBy := map[uuid.UUID][]string{}
+	sentBy := map[string][]string{}
 	for _, phase := range obs.Scenario.Phases {
 		for _, m := range phase.Messages {
 			if sent, ok := obs.Sent[m.Name]; ok && sent.Status == 0 {
-				sentBy[sent.ID] = append(sentBy[sent.ID], m.Name)
+				id := sent.ID.String()
+				sentBy[id] = append(sentBy[id], m.Name)
 			}
 		}
 	}
 	if len(state.Messages) == 0 {
-		nothing(ruleOutbox, "Messages in Postgres")
-		nothing(ruleDuplicates, "Messages in Postgres")
+		nothing(ruleOutbox, "Messages listed by the Tenant API")
+		nothing(ruleDuplicates, "Messages listed by the Tenant API")
 	}
 	for _, m := range state.Messages {
-		subject := m.ID.String()
+		subject := m.ID
 		if names := sentBy[m.ID]; len(names) > 0 {
 			subject = names[0]
 		}
-		switch {
-		case m.Parked:
+		switch m.Status {
+		case "parked":
 			add(ruleOutbox, subject, fmt.Sprintf("Message %s is Parked, though the scenario sends none that a dispatcher rejects", m.ID))
-		case !m.HandedOff:
+		case "outbox":
 			add(ruleOutbox, subject, fmt.Sprintf("Message %s is still in the Outbox", m.ID))
+		case "handed_off":
+		default:
+			add(ruleOutbox, subject, fmt.Sprintf("Message %s has status %q, which R-121 doesn't name", m.ID, m.Status))
 		}
 		if len(sentBy[m.ID]) == 0 {
 			add(ruleDuplicates, subject, "a Message the scenario didn't send")
