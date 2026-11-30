@@ -211,12 +211,12 @@ func TestListMessagesGivesEachApplicationItsOwn(t *testing.T) {
 		}
 	}
 
+	byID := cmpopts.SortSlices(func(a, b e2e.Message) bool { return a.ID < b.ID })
 	for _, app := range []string{first, second} {
 		got, err := tenant.ListMessages(ctx, app, 2)
 		if err != nil {
 			t.Fatalf("ListMessages(%s): %v", app, err)
 		}
-		byID := cmpopts.SortSlices(func(a, b e2e.Message) bool { return a.ID < b.ID })
 		if diff := cmp.Diff(want[app], got, byID); diff != "" {
 			t.Errorf("ListMessages(%s) (-want +got):\n%s", app, diff)
 		}

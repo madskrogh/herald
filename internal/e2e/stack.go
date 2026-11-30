@@ -308,22 +308,13 @@ func (t *Tenant) SendMessage(ctx context.Context, applicationID, eventType, payl
 // MessageStatus returns the status the Tenant API gives the Message with the
 // given ID: outbox, handed_off or parked (R-121).
 func (t *Tenant) MessageStatus(ctx context.Context, messageID string) (string, error) {
-	path := "/v1/messages/" + messageID
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+t.apiKey)
-	data, err := t.stack.do(ctx, http.MethodGet, t.stack.apiURL+path, header, nil)
-	if err != nil {
-		return "", fmt.Errorf("GET %s: %w", path, err)
-	}
 	var resp struct {
 		Message struct {
 			Status string `json:"status"`
 		} `json:"message"`
 	}
-	if err := json.Unmarshal(data, &resp); err != nil {
-		return "", fmt.Errorf("GET %s: decode response: %w", path, err)
-	}
-	return resp.Message.Status, nil
+	err := t.get(ctx, "/v1/messages/"+messageID, nil, &resp)
+	return resp.Message.Status, err
 }
 
 // WaitMessageStatus waits until the Tenant API gives the Message with the
@@ -348,23 +339,18 @@ type Message struct {
 	Status string
 }
 
-// ListMessages lists the Messages of an Application, newest first (R-123),
-// asking for pageSize at a time and following next_page_token to the last
-// page (R-24). A pageSize of 0 lets Herald choose (R-25).
+// ListMessages lists the Messages of an Application, in the order the Tenant
+// API returns them (R-123), asking for pageSize at a time and following
+// next_page_token to the last page (R-24). A pageSize of 0 lets Herald
+// choose (R-25).
 func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSize int) ([]Message, error) {
 	path := "/v1/applications/" + applicationID + "/messages"
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+t.apiKey)
 	var messages []Message
 	pageToken := ""
 	for {
 		query := url.Values{}
 		query.Set("page_size", strconv.Itoa(pageSize))
 		query.Set("page_token", pageToken)
-		data, err := t.stack.do(ctx, http.MethodGet, t.stack.apiURL+path+"?"+query.Encode(), header, nil)
-		if err != nil {
-			return nil, fmt.Errorf("GET %s: %w", path, err)
-		}
 		var resp struct {
 			Messages []struct {
 				ID     string `json:"id"`
@@ -372,8 +358,8 @@ func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSiz
 			} `json:"messages"`
 			NextPageToken string `json:"next_page_token"`
 		}
-		if err := json.Unmarshal(data, &resp); err != nil {
-			return nil, fmt.Errorf("GET %s: decode response: %w", path, err)
+		if err := t.get(ctx, path, query, &resp); err != nil {
+			return nil, err
 		}
 		for _, m := range resp.Messages {
 			messages = append(messages, Message(m))
@@ -383,6 +369,25 @@ func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSiz
 		}
 		pageToken = resp.NextPageToken
 	}
+}
+
+// get GETs path with the query parameters in query, if any, and decodes the
+// response into resp.
+func (t *Tenant) get(ctx context.Context, path string, query url.Values, resp any) error {
+	target := t.stack.apiURL + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+t.apiKey)
+	data, err := t.stack.do(ctx, http.MethodGet, target, header, nil)
+	if err != nil {
+		return fmt.Errorf("GET %s: %w", path, err)
+	}
+	if err := json.Unmarshal(data, resp); err != nil {
+		return fmt.Errorf("GET %s: decode response: %w", path, err)
+	}
+	return nil
 }
 
 // call POSTs body as JSON to path and decodes the response into resp.
