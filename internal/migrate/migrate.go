@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver for goose
 	"github.com/pressly/goose/v3"
@@ -44,7 +45,7 @@ func Run(ctx context.Context, databaseURL string, schema Schema, fsys fs.FS, log
 		return fmt.Errorf("connect: %w", err)
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock(hashtext($1))", "herald."+schema.Name+".migrate"); err != nil {
+	if err := lock(ctx, conn, "herald."+schema.Name+".migrate"); err != nil {
 		return fmt.Errorf("take migration lock: %w", err)
 	}
 
@@ -74,4 +75,36 @@ func Run(ctx context.Context, databaseURL string, schema Schema, fsys fs.FS, log
 	}
 	logger.InfoContext(ctx, "schema up to date", "version", version)
 	return nil
+}
+
+// lockRetry is how long a run waits between tries for the migration lock.
+// A migration takes seconds at least, so the wait adds little.
+const lockRetry = 100 * time.Millisecond
+
+// lock takes the session-level advisory lock named name on conn, trying
+// again every lockRetry until it has it, or ctx ends.
+//
+// It tries rather than waits in pg_advisory_lock, because a session waiting
+// in a statement holds a snapshot, and CREATE INDEX CONCURRENTLY waits for
+// every snapshot older than its build to go. A run waiting for the lock
+// would then wait for the run that holds it, building an index, and that
+// run for it: neither would ever finish. Between tries, the waiting session
+// holds no snapshot.
+func lock(ctx context.Context, conn *sql.Conn, name string) error {
+	tick := time.NewTicker(lockRetry)
+	defer tick.Stop()
+	for {
+		var locked bool
+		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(hashtext($1))", name).Scan(&locked); err != nil {
+			return err
+		}
+		if locked {
+			return nil
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+	}
 }

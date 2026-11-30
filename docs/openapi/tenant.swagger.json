@@ -15,7 +15,7 @@
     },
     {
       "name": "MessageService",
-      "description": "MessageService accepts the Messages a Tenant sends to its Applications."
+      "description": "MessageService accepts the Messages a Tenant sends to its Applications, and\nsays where each one is."
     }
   ],
   "consumes": [
@@ -212,6 +212,50 @@
         ]
       }
     },
+    "/v1/applications/{application_id}/messages": {
+      "get": {
+        "summary": "ListMessages returns an Application's Messages, with their statuses.\nUnlike the other list calls, it returns the newest first: in descending\nID order.",
+        "operationId": "MessageService_ListMessages",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListMessagesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "MessageService"
+        ]
+      }
+    },
     "/v1/applications/{id}": {
       "get": {
         "summary": "GetApplication returns one Application.",
@@ -276,6 +320,37 @@
             "description": "Makes retrying safe: for 24 hours, a call with the same key and the same request (Application, Event type and payload, byte for byte) returns the Message the key was first sent with, and creates nothing. The same key with a different request fails with 422. 1 to 256 bytes of printable ASCII, unique per Tenant.",
             "in": "header",
             "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "MessageService"
+        ]
+      }
+    },
+    "/v1/messages/{id}": {
+      "get": {
+        "summary": "GetMessage returns one Message, with its status.",
+        "operationId": "MessageService_GetMessage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1GetMessageResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
             "type": "string"
           }
         ],
@@ -438,6 +513,14 @@
         }
       }
     },
+    "v1GetMessageResponse": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "#/definitions/v1Message"
+        }
+      }
+    },
     "v1ListApplicationsResponse": {
       "type": "object",
       "properties": {
@@ -468,6 +551,21 @@
         }
       }
     },
+    "v1ListMessagesResponse": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Message"
+          }
+        },
+        "next_page_token": {
+          "type": "string"
+        }
+      }
+    },
     "v1Message": {
       "type": "object",
       "properties": {
@@ -488,6 +586,11 @@
         "created_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "description": "- \"outbox\": Herald holds it, and has yet to hand it off for delivery.\n  - \"handed_off\": Herald has passed it on for delivery to its Endpoints.\n    A Message no Endpoint's filter matches is handed off as it is\n    created.\n  - \"parked\": Herald has set it aside without delivering it, because it\n    can't be handed off. An operator can return it to the outbox.",
+          "title": "Where the Message is, as one of three lowercase strings:"
         }
       },
       "description": "Message is a single notification for one Application: an Event type and a\npayload."

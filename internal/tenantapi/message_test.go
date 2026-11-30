@@ -45,6 +45,9 @@ func TestCreateMessage(t *testing.T) {
 				EventType:     "invoice.paid",
 				Payload:       payload,
 				CreatedAt:     msg.GetCreatedAt(),
+				// The Application has no Endpoints, so the Message has
+				// nothing to hand off (R-121).
+				Status: "handed_off",
 			}
 			if diff := cmp.Diff(want, msg, protocmp.Transform()); diff != "" {
 				t.Errorf("CreateMessage (-want +got):\n%s", diff)

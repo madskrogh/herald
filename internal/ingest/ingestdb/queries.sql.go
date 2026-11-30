@@ -321,6 +321,36 @@ func (q *Queries) GetEndpoint(ctx context.Context, arg GetEndpointParams) (Inges
 	return i, err
 }
 
+const getMessage = `-- name: GetMessage :one
+SELECT id, tenant_id, application_id, event_type, payload, idempotency_key, created_at, handed_off_at, parked_at, park_error, traceparent
+FROM ingest.messages
+WHERE tenant_id = $1 AND id = $2
+`
+
+type GetMessageParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) GetMessage(ctx context.Context, arg GetMessageParams) (IngestMessage, error) {
+	row := q.db.QueryRow(ctx, getMessage, arg.TenantID, arg.ID)
+	var i IngestMessage
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.ApplicationID,
+		&i.EventType,
+		&i.Payload,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+		&i.HandedOffAt,
+		&i.ParkedAt,
+		&i.ParkError,
+		&i.Traceparent,
+	)
+	return i, err
+}
+
 const getMessageByIdempotencyKey = `-- name: GetMessageByIdempotencyKey :one
 SELECT id, tenant_id, application_id, event_type, payload, idempotency_key, created_at, handed_off_at, parked_at, park_error, traceparent
 FROM ingest.messages
@@ -516,6 +546,61 @@ func (q *Queries) ListEndpoints(ctx context.Context, arg ListEndpointsParams) ([
 			&i.URL,
 			&i.Filter,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessages = `-- name: ListMessages :many
+SELECT m.id, m.tenant_id, m.application_id, m.event_type, m.payload, m.idempotency_key, m.created_at, m.handed_off_at, m.parked_at, m.park_error, m.traceparent
+FROM ingest.messages m
+JOIN ingest.applications a ON a.id = m.application_id
+WHERE a.tenant_id = $1 AND m.application_id = $2 AND m.id < $3
+ORDER BY m.id DESC
+LIMIT $4
+`
+
+type ListMessagesParams struct {
+	TenantID      uuid.UUID
+	ApplicationID uuid.UUID
+	Before        uuid.UUID
+	MaxResults    int32
+}
+
+// A page of the Messages of the Tenant's Application, newest first: those
+// before the ID @before, in descending ID order.
+func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]IngestMessage, error) {
+	rows, err := q.db.Query(ctx, listMessages,
+		arg.TenantID,
+		arg.ApplicationID,
+		arg.Before,
+		arg.MaxResults,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IngestMessage
+	for rows.Next() {
+		var i IngestMessage
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ApplicationID,
+			&i.EventType,
+			&i.Payload,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
+			&i.HandedOffAt,
+			&i.ParkedAt,
+			&i.ParkError,
+			&i.Traceparent,
 		); err != nil {
 			return nil, err
 		}

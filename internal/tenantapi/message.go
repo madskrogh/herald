@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"uuid"
 
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -50,6 +51,47 @@ func (s *messageServer) CreateMessage(ctx context.Context, req *tenantv1.CreateM
 	return &tenantv1.CreateMessageResponse{Message: toMessage(msg)}, nil
 }
 
+func (s *messageServer) GetMessage(ctx context.Context, req *tenantv1.GetMessageRequest) (*tenantv1.GetMessageResponse, error) {
+	id, err := parseID("Message", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	msg, err := s.store.Message(ctx, tenantID(ctx), id)
+	if err != nil {
+		return nil, err
+	}
+	return &tenantv1.GetMessageResponse{Message: toMessage(msg)}, nil
+}
+
+// ListMessages lists an Application's Messages newest first (R-123), so its
+// pages run backwards through the IDs: each page's token holds the last ID
+// it returned, and the next page starts before it.
+func (s *messageServer) ListMessages(ctx context.Context, req *tenantv1.ListMessagesRequest) (*tenantv1.ListMessagesResponse, error) {
+	applicationID, err := parseID("Application", req.GetApplicationId())
+	if err != nil {
+		return nil, err
+	}
+	p, err := parsePage(req.GetPageSize(), req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+	before := p.after
+	if before == uuid.Nil() {
+		// The first page: every ID is below the maximum.
+		before = uuid.Max()
+	}
+	messages, err := s.store.ListMessages(ctx, tenantID(ctx), applicationID, before, p.fetch())
+	if err != nil {
+		return nil, err
+	}
+	messages, next := cut(p, messages, func(msg ingest.Message) uuid.UUID { return msg.ID })
+	resp := &tenantv1.ListMessagesResponse{NextPageToken: next}
+	for _, msg := range messages {
+		resp.Messages = append(resp.Messages, toMessage(msg))
+	}
+	return resp, nil
+}
+
 // idempotencyKeyMetadata is the gRPC metadata key of a call's
 // Idempotency-Key. The REST gateway forwards the Idempotency-Key header as it.
 const idempotencyKeyMetadata = "idempotency-key"
@@ -76,5 +118,28 @@ func toMessage(msg ingest.Message) *tenantv1.Message {
 		EventType:     msg.EventType,
 		Payload:       string(msg.Payload),
 		CreatedAt:     timestamppb.New(msg.CreatedAt),
+		Status:        messageStatus(msg),
+	}
+}
+
+// The values of a Message's status (R-121): the glossary's terms, in
+// lowercase, the same over gRPC and REST.
+const (
+	statusOutbox    = "outbox"
+	statusHandedOff = "handed_off"
+	statusParked    = "parked"
+)
+
+// messageStatus says where msg is. The dispatcher's error for a Parked
+// Message stays out of it (R-122): it describes Herald's internals, and is
+// for operators.
+func messageStatus(msg ingest.Message) string {
+	switch {
+	case !msg.ParkedAt.IsZero():
+		return statusParked
+	case !msg.HandedOffAt.IsZero():
+		return statusHandedOff
+	default:
+		return statusOutbox
 	}
 }

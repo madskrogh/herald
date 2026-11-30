@@ -48,7 +48,46 @@ type Message struct {
 	// dispatchers, or zero while they wait in the outbox or after the Message
 	// was parked.
 	HandedOffAt time.Time
-	Deliveries  []Delivery
+	// ParkedAt is when the Message was Parked, or zero if it isn't.
+	ParkedAt   time.Time
+	Deliveries []Delivery
+}
+
+// Message returns the Tenant's Message with the given ID, without its
+// Deliveries. Another Tenant's Message is reported as ErrNotFound.
+func (s *Store) Message(ctx context.Context, tenantID, id uuid.UUID) (Message, error) {
+	row, err := s.q.GetMessage(ctx, ingestdb.GetMessageParams{TenantID: tenantID, ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Message{}, fmt.Errorf("get message %s: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return Message{}, fmt.Errorf("get message %s: %w", id, err)
+	}
+	return toMessage(row), nil
+}
+
+// ListMessages returns up to maxResults of the Messages of the Tenant's
+// Application whose IDs come before the ID before, newest first: in
+// descending ID order. The Messages come without their Deliveries. Another
+// Tenant's Application is reported as ErrNotFound.
+func (s *Store) ListMessages(ctx context.Context, tenantID, applicationID, before uuid.UUID, maxResults int32) ([]Message, error) {
+	if _, err := s.Application(ctx, tenantID, applicationID); err != nil {
+		return nil, fmt.Errorf("list messages: %w", err)
+	}
+	rows, err := s.q.ListMessages(ctx, ingestdb.ListMessagesParams{
+		TenantID:      tenantID,
+		ApplicationID: applicationID,
+		Before:        before,
+		MaxResults:    maxResults,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list messages: %w", err)
+	}
+	messages := make([]Message, len(rows))
+	for i, row := range rows {
+		messages[i] = toMessage(row)
+	}
+	return messages, nil
 }
 
 // Delivery is one Message on its way to one Endpoint.
@@ -202,6 +241,7 @@ func toMessage(row ingestdb.IngestMessage) Message {
 		Payload:       row.Payload,
 		CreatedAt:     row.CreatedAt,
 		HandedOffAt:   row.HandedOffAt.Time, // Zero when NULL.
+		ParkedAt:      row.ParkedAt.Time,    // Zero when NULL.
 	}
 }
 

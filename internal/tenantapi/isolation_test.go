@@ -21,6 +21,8 @@ func TestOtherTenantsResourcesAreNotFound(t *testing.T) {
 	applicationID := application.GetApplication().GetId()
 	var ep tenantv1.CreateEndpointResponse
 	setup.mustInvoke(t, a, owner, createEndpoint(applicationID, "https://example.com/webhooks", nil), &ep)
+	var msg tenantv1.CreateMessageResponse
+	setup.mustInvoke(t, a, owner, createMessage(applicationID, "invoice.paid", `{}`, ""), &msg)
 
 	// Every operation on a resource that belongs to owner.
 	operations := []call{
@@ -29,6 +31,8 @@ func TestOtherTenantsResourcesAreNotFound(t *testing.T) {
 		getEndpoint(applicationID, ep.GetEndpoint().GetId()),
 		listEndpoints(applicationID, 0, ""),
 		createMessage(applicationID, "invoice.paid", `{}`, ""),
+		getMessage(msg.GetMessage().GetId()),
+		listMessages(applicationID, 0, ""),
 	}
 	for _, tr := range transports {
 		for _, op := range operations {

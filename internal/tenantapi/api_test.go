@@ -190,6 +190,24 @@ func createMessage(applicationID, eventType, payload, idempotencyKey string) cal
 	}
 }
 
+func getMessage(id string) call {
+	return call{
+		grpcMethod: "/herald.tenant.v1.MessageService/GetMessage",
+		req:        &tenantv1.GetMessageRequest{Id: id},
+		httpMethod: http.MethodGet,
+		path:       "/v1/messages/" + id,
+	}
+}
+
+func listMessages(applicationID string, pageSize int32, pageToken string) call {
+	return call{
+		grpcMethod: "/herald.tenant.v1.MessageService/ListMessages",
+		req:        &tenantv1.ListMessagesRequest{ApplicationId: applicationID, PageSize: pageSize, PageToken: pageToken},
+		httpMethod: http.MethodGet,
+		path:       "/v1/applications/" + applicationID + "/messages?" + pageQuery(pageSize, pageToken),
+	}
+}
+
 // pageQuery returns the query parameters of a REST list call.
 func pageQuery(pageSize int32, pageToken string) string {
 	q := url.Values{}
