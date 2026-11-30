@@ -38,11 +38,18 @@ kind() {
     internal/scenario/*) echo check ;;
     # The timing comparison and its report.
     cmd/scenario-timing/*) echo check ;;
-    # The queries the checks read spans and the final state with, and the
-    # code sqlc generates from them. A renamed span attribute changes
-    # them. The end-to-end tests' Go code isn't here: a feature adds its
-    # end-to-end tests with its code.
-    internal/e2e/*.sql | internal/e2e/e2edb/*) echo check ;;
+    # The queries the checks read spans and the final state with, the
+    # harness schema those queries are written against, and the code sqlc
+    # generates from them. A renamed span attribute changes them. The
+    # end-to-end tests' Go code isn't here: a feature adds its end-to-end
+    # tests with its code.
+    internal/e2e/*.sql | internal/e2e/postgres/schema/* | internal/e2e/e2edb/*) echo check ;;
+    # The Postgres column list: the columns the scenario's harness may read
+    # and write, which Herald's migrations are held to on its behalf (R-84,
+    # R-85), and the code that holds them to it. The harness schema must
+    # match the list exactly, so the two change together, apart from the
+    # change they judge.
+    spec/postgres-columns.md | internal/pgcolumns/*) echo check ;;
     # What runs the checks and the profiles, and this job.
     scripts/scenario-timing.sh | scripts/profile.sh | \
       scripts/checks-apart.sh | scripts/checks_apart_test.go) echo check ;;
