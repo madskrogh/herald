@@ -417,3 +417,15 @@ Why: a Tenant looking for a Message usually wants a recent one. Listing per Appl
 |---|---|---|
 | A, B, C | 2 | C, B; then A with an empty `next_page_token` |
 | A, B, C under Application 1, D under Application 2 | 0 | listing Application 1: C, B, A |
+
+### R-125 · implemented
+
+Unlike R-120, each Message a list Messages call returns MUST have an empty payload. Its other fields are as a get Message call returns them.
+
+Why: a page holds up to `max-page-size` Messages of up to `max-payload` each, so a page with payloads could pass gRPC's default 4 MiB response limit after about 17 large Messages, and every list call for that Application would fail. A Tenant finds the Message it wants in the list by its Event type, time and status, and gets its payload with one call. Returning payloads in the list later wouldn't break a client (decided in #168).
+
+| A Message with payload `{"invoice": 42}` | `payload` returned |
+|---|---|
+| get Message | `{"invoice": 42}` |
+| list Messages | (empty) |
+| create Message | `{"invoice": 42}` |

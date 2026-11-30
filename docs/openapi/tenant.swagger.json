@@ -214,7 +214,7 @@
     },
     "/v1/applications/{application_id}/messages": {
       "get": {
-        "summary": "ListMessages returns an Application's Messages, with their statuses.\nUnlike the other list calls, it returns the newest first: in descending\nID order.",
+        "summary": "ListMessages returns an Application's Messages, with their statuses but\nwithout their payloads: GetMessage returns a Message's payload. Unlike\nthe other list calls, it returns the newest first: in descending ID\norder.",
         "operationId": "MessageService_ListMessages",
         "responses": {
           "200": {
@@ -581,7 +581,7 @@
         },
         "payload": {
           "type": "string",
-          "description": "A JSON document, at most 256 KiB, as text. Herald delivers it byte for\nbyte as sent; it is never parsed and re-encoded, so no number loses\nprecision and no key changes order."
+          "description": "A JSON document, at most 256 KiB, as text. Herald delivers it byte for\nbyte as sent; it is never parsed and re-encoded, so no number loses\nprecision and no key changes order. Empty in ListMessages."
         },
         "created_at": {
           "type": "string",

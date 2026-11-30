@@ -41,9 +41,10 @@ service MessageService {
     option (google.api.http) = {get: "/v1/messages/{id}"};
   }
 
-  // ListMessages returns an Application's Messages, with their statuses.
-  // Unlike the other list calls, it returns the newest first: in descending
-  // ID order.
+  // ListMessages returns an Application's Messages, with their statuses but
+  // without their payloads: GetMessage returns a Message's payload. Unlike
+  // the other list calls, it returns the newest first: in descending ID
+  // order.
   rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse) {
     option (google.api.http) = {get: "/v1/applications/{application_id}/messages"};
   }
@@ -59,7 +60,7 @@ message Message {
   string event_type = 3;
   // A JSON document, at most 256 KiB, as text. Herald delivers it byte for
   // byte as sent; it is never parsed and re-encoded, so no number loses
-  // precision and no key changes order.
+  // precision and no key changes order. Empty in ListMessages.
   string payload = 4;
   google.protobuf.Timestamp created_at = 5;
   // Where the Message is, as one of three lowercase strings:

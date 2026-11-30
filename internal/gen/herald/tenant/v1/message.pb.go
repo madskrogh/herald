@@ -35,7 +35,7 @@ type Message struct {
 	EventType string `protobuf:"bytes,3,opt,name=event_type,json=eventType,proto3" json:"event_type,omitempty"`
 	// A JSON document, at most 256 KiB, as text. Herald delivers it byte for
 	// byte as sent; it is never parsed and re-encoded, so no number loses
-	// precision and no key changes order.
+	// precision and no key changes order. Empty in ListMessages.
 	Payload   string                 `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// Where the Message is, as one of three lowercase strings:

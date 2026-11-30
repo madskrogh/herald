@@ -66,8 +66,8 @@ func (s *Store) Message(ctx context.Context, tenantID, id uuid.UUID) (Message, e
 	return toShownMessage(row), nil
 }
 
-// toShownMessage converts a Message as GetMessage and ListMessages read it:
-// without its park_error, which stays for operators (R-122).
+// toShownMessage converts a Message as GetMessage reads it: without its
+// park_error, which stays for operators (R-122).
 func toShownMessage(row ingestdb.GetMessageRow) Message {
 	return Message{
 		ID:            row.ID,
@@ -83,8 +83,8 @@ func toShownMessage(row ingestdb.GetMessageRow) Message {
 
 // ListMessages returns up to maxResults of the Messages of the Tenant's
 // Application whose IDs come before the ID before, newest first: in
-// descending ID order. The Messages come without their Deliveries. Another
-// Tenant's Application is reported as ErrNotFound.
+// descending ID order. The Messages come without their payloads (R-125) or
+// their Deliveries. Another Tenant's Application is reported as ErrNotFound.
 func (s *Store) ListMessages(ctx context.Context, tenantID, applicationID, before uuid.UUID, maxResults int32) ([]Message, error) {
 	if _, err := s.Application(ctx, tenantID, applicationID); err != nil {
 		return nil, fmt.Errorf("list messages: %w", err)
@@ -100,8 +100,15 @@ func (s *Store) ListMessages(ctx context.Context, tenantID, applicationID, befor
 	}
 	messages := make([]Message, len(rows))
 	for i, row := range rows {
-		// The queries read the same columns.
-		messages[i] = toShownMessage(ingestdb.GetMessageRow(row))
+		messages[i] = Message{
+			ID:            row.ID,
+			TenantID:      row.TenantID,
+			ApplicationID: row.ApplicationID,
+			EventType:     row.EventType,
+			CreatedAt:     row.CreatedAt,
+			HandedOffAt:   row.HandedOffAt.Time, // Zero when NULL.
+			ParkedAt:      row.ParkedAt.Time,    // Zero when NULL.
+		}
 	}
 	return messages, nil
 }

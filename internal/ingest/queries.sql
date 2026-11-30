@@ -118,9 +118,9 @@ WHERE tenant_id = @tenant_id AND id = @id;
 
 -- name: ListMessages :many
 -- A page of the Messages of the Tenant's Application, newest first: those
--- before the ID @before, in descending ID order. The same columns as
--- GetMessage.
-SELECT id, tenant_id, application_id, event_type, payload, created_at, handed_off_at, parked_at
+-- before the ID @before, in descending ID order. The columns of GetMessage
+-- but the payload, which a list leaves out (R-125).
+SELECT id, tenant_id, application_id, event_type, created_at, handed_off_at, parked_at
 FROM ingest.messages
 WHERE tenant_id = @tenant_id AND application_id = @application_id AND id < @before
 ORDER BY id DESC

@@ -567,7 +567,7 @@ func (q *Queries) ListEndpoints(ctx context.Context, arg ListEndpointsParams) ([
 }
 
 const listMessages = `-- name: ListMessages :many
-SELECT id, tenant_id, application_id, event_type, payload, created_at, handed_off_at, parked_at
+SELECT id, tenant_id, application_id, event_type, created_at, handed_off_at, parked_at
 FROM ingest.messages
 WHERE tenant_id = $1 AND application_id = $2 AND id < $3
 ORDER BY id DESC
@@ -586,15 +586,14 @@ type ListMessagesRow struct {
 	TenantID      uuid.UUID
 	ApplicationID uuid.UUID
 	EventType     string
-	Payload       []byte
 	CreatedAt     time.Time
 	HandedOffAt   pgtype.Timestamptz
 	ParkedAt      pgtype.Timestamptz
 }
 
 // A page of the Messages of the Tenant's Application, newest first: those
-// before the ID @before, in descending ID order. The same columns as
-// GetMessage.
+// before the ID @before, in descending ID order. The columns of GetMessage
+// but the payload, which a list leaves out (R-125).
 func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]ListMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listMessages,
 		arg.TenantID,
@@ -614,7 +613,6 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]L
 			&i.TenantID,
 			&i.ApplicationID,
 			&i.EventType,
-			&i.Payload,
 			&i.CreatedAt,
 			&i.HandedOffAt,
 			&i.ParkedAt,

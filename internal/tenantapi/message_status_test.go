@@ -239,6 +239,26 @@ func TestListMessages(t *testing.T) {
 				}
 			})
 
+			// R-125: a listed Message's payload is empty; get returns it.
+			t.Run("without payloads", func(t *testing.T) {
+				t.Parallel()
+				var page tenantv1.ListMessagesResponse
+				tr.mustInvoke(t, a, key, listMessages(first, 0, ""), &page)
+				for _, msg := range page.GetMessages() {
+					if msg.GetPayload() != "" {
+						t.Errorf("listed Message %s: payload = %q, want empty", msg.GetId(), msg.GetPayload())
+					}
+				}
+				if len(page.GetMessages()) == 0 {
+					t.Fatal("list returned no Messages")
+				}
+				var got tenantv1.GetMessageResponse
+				tr.mustInvoke(t, a, key, getMessage(page.GetMessages()[0].GetId()), &got)
+				if got.GetMessage().GetPayload() != payload {
+					t.Errorf("GetMessage: payload = %q, want %q", got.GetMessage().GetPayload(), payload)
+				}
+			})
+
 			t.Run("only the Application's own", func(t *testing.T) {
 				t.Parallel()
 				var page tenantv1.ListMessagesResponse

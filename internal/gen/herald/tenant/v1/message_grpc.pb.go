@@ -45,9 +45,10 @@ type MessageServiceClient interface {
 	CreateMessage(ctx context.Context, in *CreateMessageRequest, opts ...grpc.CallOption) (*CreateMessageResponse, error)
 	// GetMessage returns one Message, with its status.
 	GetMessage(ctx context.Context, in *GetMessageRequest, opts ...grpc.CallOption) (*GetMessageResponse, error)
-	// ListMessages returns an Application's Messages, with their statuses.
-	// Unlike the other list calls, it returns the newest first: in descending
-	// ID order.
+	// ListMessages returns an Application's Messages, with their statuses but
+	// without their payloads: GetMessage returns a Message's payload. Unlike
+	// the other list calls, it returns the newest first: in descending ID
+	// order.
 	ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*ListMessagesResponse, error)
 }
 
@@ -110,9 +111,10 @@ type MessageServiceServer interface {
 	CreateMessage(context.Context, *CreateMessageRequest) (*CreateMessageResponse, error)
 	// GetMessage returns one Message, with its status.
 	GetMessage(context.Context, *GetMessageRequest) (*GetMessageResponse, error)
-	// ListMessages returns an Application's Messages, with their statuses.
-	// Unlike the other list calls, it returns the newest first: in descending
-	// ID order.
+	// ListMessages returns an Application's Messages, with their statuses but
+	// without their payloads: GetMessage returns a Message's payload. Unlike
+	// the other list calls, it returns the newest first: in descending ID
+	// order.
 	ListMessages(context.Context, *ListMessagesRequest) (*ListMessagesResponse, error)
 	mustEmbedUnimplementedMessageServiceServer()
 }
