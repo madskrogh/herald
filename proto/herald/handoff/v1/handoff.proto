@@ -87,4 +87,12 @@ message BatchReply {
   // Why the Batch was not committed, for the relay's logs. Empty when
   // committed is true.
   string error = 2;
+  // True when the Batch was not committed because of what it holds, so
+  // that a dispatcher would refuse it again whatever its state: a Message it
+  // can't decode, or one its database refuses as invalid data or as
+  // breaking a constraint. The relay then looks for the Messages to blame,
+  // and parks them. False for every other failure, such as a database that
+  // is unreachable, which may pass, and from a dispatcher that predates the
+  // field: no Message is to blame, and the Batch is sent again later.
+  bool rejected = 3;
 }

@@ -693,3 +693,16 @@ func (q *Queries) ReleaseIdempotencyKey(ctx context.Context, arg ReleaseIdempote
 	_, err := q.db.Exec(ctx, releaseIdempotencyKey, arg.TenantID, arg.IdempotencyKey, arg.ExpiredBy)
 	return err
 }
+
+const unparkMessage = `-- name: UnparkMessage :exec
+UPDATE ingest.messages
+SET parked_at = NULL, park_error = NULL
+WHERE id = $1
+`
+
+// Returns a parked Message to the outbox, as an operator does by clearing its
+// parking time and error. Only tests run it.
+func (q *Queries) UnparkMessage(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, unparkMessage, id)
+	return err
+}

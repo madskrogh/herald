@@ -238,3 +238,13 @@ func (s *Store) TenantMessages(ctx context.Context, tenantID uuid.UUID) ([]Messa
 	}
 	return messages, nil
 }
+
+// UnparkMessage returns the parked Message with the given ID to the outbox, as
+// an operator does by clearing its parked_at and park_error (R-60). Tests use
+// it in the operator's place; herald-api has no use for it.
+func (s *Store) UnparkMessage(ctx context.Context, id uuid.UUID) error {
+	if err := s.q.UnparkMessage(ctx, id); err != nil {
+		return fmt.Errorf("unpark message %s: %w", id, err)
+	}
+	return nil
+}

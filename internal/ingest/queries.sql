@@ -165,6 +165,13 @@ UPDATE ingest.messages
 SET parked_at = @now::timestamptz, park_error = @park_error
 WHERE id = @id;
 
+-- name: UnparkMessage :exec
+-- Returns a parked Message to the outbox, as an operator does by clearing its
+-- parking time and error. Only tests run it.
+UPDATE ingest.messages
+SET parked_at = NULL, park_error = NULL
+WHERE id = @id;
+
 -- name: ListTenantMessages :many
 -- Every Message of the Tenant, in ID order, with where it is: handed off,
 -- parked, or in the outbox.
