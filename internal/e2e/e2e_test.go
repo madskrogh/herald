@@ -194,6 +194,35 @@ func TestMessageIsHandedOffThroughTheAPI(t *testing.T) {
 	}
 }
 
+// TestListMessagesGivesEachApplicationItsOwn sends Messages to two
+// Applications and lists each, two at a time, so that the first needs two
+// pages (R-24). Every Message comes back once, under its own Application
+// (R-123), with its status: neither Application has an Endpoint, so each
+// Message is handed off as it is created (R-121).
+func TestListMessagesGivesEachApplicationItsOwn(t *testing.T) {
+	t.Parallel()
+	ctx, tenant, first := setup(t)
+	second := createApplication(ctx, t, tenant)
+	want := map[string][]e2e.Message{}
+	for app, n := range map[string]int{first: 3, second: 2} {
+		for i := range n {
+			id := sendMessage(ctx, t, tenant, app, fmt.Sprintf(`{"invoice": %d}`, i), "")
+			want[app] = append(want[app], e2e.Message{ID: id, Status: "handed_off"})
+		}
+	}
+
+	byID := cmpopts.SortSlices(func(a, b e2e.Message) bool { return a.ID < b.ID })
+	for _, app := range []string{first, second} {
+		got, err := tenant.ListMessages(ctx, app, 2)
+		if err != nil {
+			t.Fatalf("ListMessages(%s): %v", app, err)
+		}
+		if diff := cmp.Diff(want[app], got, byID); diff != "" {
+			t.Errorf("ListMessages(%s) (-want +got):\n%s", app, diff)
+		}
+	}
+}
+
 func TestFailedAttemptsAreRetriedWithTheSameWebhookID(t *testing.T) {
 	t.Parallel()
 	ctx, tenant, app := setup(t)
