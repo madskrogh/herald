@@ -43,6 +43,11 @@ kind() {
     # them. The end-to-end tests' Go code isn't here: a feature adds its
     # end-to-end tests with its code.
     internal/e2e/*.sql | internal/e2e/e2edb/*) echo check ;;
+    # The Postgres column list: what the scenario's harness may read, and
+    # what Herald's migrations are held to on its behalf (R-84). The
+    # harness schema, matched above, must match it exactly, so the two
+    # change together, apart from the change they judge.
+    spec/postgres-columns.md) echo check ;;
     # What runs the checks and the profiles, and this job.
     scripts/scenario-timing.sh | scripts/profile.sh | \
       scripts/checks-apart.sh | scripts/checks_apart_test.go) echo check ;;
