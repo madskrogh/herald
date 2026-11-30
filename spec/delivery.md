@@ -264,17 +264,21 @@ Why: delivering in order would let one failing Message hold back every Message b
 
 ### R-59 · implemented
 
-Unlike R-1, Herald MUST park a Message, and make no Delivery for it, when a dispatcher refuses the Message on its own while it stores other Messages handed off with it, or when the Message is too large to hand off at all. A parked Message leaves the Outbox, so the Messages behind it are handed off, and it keeps the time it was parked and the dispatcher's error.
+Unlike R-1, Herald MUST park a Message, and make no Delivery for it, when a dispatcher rejects the Message handed off alone, or when the Message is too large to hand off at all. A dispatcher rejects a Message for what it holds: one it can't decode, or one Postgres refuses as invalid data or as breaking a constraint. A dispatcher that fails for any other reason, such as its database being unreachable or slow, rejects nothing, and Herald MUST NOT park a Message for that failure. A parked Message leaves the Outbox, so the Messages behind it are handed off, and it keeps the time it was parked and the dispatcher's error.
 
-Why: a Message no dispatcher will ever store would otherwise block every Message behind it in the Outbox. Refusing it alone, while others are stored, shows the Message is at fault rather than the dispatcher; when a dispatcher stores nothing, it may be failing as a whole, and every Message waits for it to recover. The time and error let an operator find a parked Message and why it was parked.
+Why: a Message no dispatcher will ever store would otherwise block every Message behind it in the Outbox, even when every Message handed off with it is bad too, or it is alone in the Outbox. A rejection says the Message is at fault; any other failure may be the dispatcher failing as a whole, and then every Message waits for it to recover rather than being parked. When in doubt, a failure counts as the dispatcher's: a Message parked by mistake needs an operator to return it (R-60), while one that waits is handed off on its own once the dispatcher recovers. The time and error let an operator find a parked Message and why it was parked.
 
 | Messages handed off together | Dispatcher | Result |
 |---|---|---|
-| M1, M2, M3 | refuses M2, alone or with others; stores the rest | M1 and M3 handed off; M2 parked, with the dispatcher's error |
-| M1, M2 | refuses everything | both stay in the Outbox, and are handed off once the dispatcher stores them |
+| M1, M2, M3 | rejects M2, alone or with others; stores the rest | M1 and M3 handed off; M2 parked, with the dispatcher's error |
+| M1, M2 | rejects each, alone or together | both parked, each with the dispatcher's error |
+| M1, alone in the Outbox | rejects it | M1 parked, with the dispatcher's error |
+| M1, M2 | fails, without rejecting, for every Batch | both stay in the Outbox, and are handed off once the dispatcher stores them |
+| M1, M2 | rejects both together; stores M1 alone; then fails, without rejecting, for every Batch | none parked; both stay in the Outbox, and are handed off once the dispatcher stores them |
+| M1, M2 | fails without saying whether it rejects (a dispatcher that predates rejecting) | both stay in the Outbox |
 | M1, larger than any handoff may be | not asked | M1 parked, with an error saying it is too large |
 
-### R-60 · planned
+### R-60 · implemented
 
 When an operator clears a parked Message's parking time and error, the Message MUST return to the Outbox, and be handed off like any other.
 

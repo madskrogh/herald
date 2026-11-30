@@ -2,11 +2,14 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go"
 	"go.opentelemetry.io/otel/trace"
@@ -72,7 +75,7 @@ func (in *Intake) handle(ctx context.Context, m *nats.Msg) {
 	reply := &handoffv1.BatchReply{Committed: true}
 	if err := in.storeBatch(ctx, m.Data); err != nil {
 		in.logger.WarnContext(ctx, "batch not stored", "error", err)
-		reply = &handoffv1.BatchReply{Committed: false, Error: err.Error()}
+		reply = &handoffv1.BatchReply{Committed: false, Error: err.Error(), Rejected: errors.Is(err, errRejected)}
 	}
 	data, err := proto.Marshal(reply)
 	if err != nil {
@@ -84,8 +87,23 @@ func (in *Intake) handle(ctx context.Context, m *nats.Msg) {
 	}
 }
 
+// errRejected marks an error storeBatch returns for what a Batch holds,
+// which storing the same Batch again would meet again, whatever the state of
+// the dispatcher (see BatchReply.rejected).
+var errRejected = errors.New("batch rejected")
+
+// rejectedError is an error for what a Batch holds. It is errRejected, and
+// reads as its cause.
+type rejectedError struct{ err error }
+
+func (e rejectedError) Error() string   { return e.err.Error() }
+func (e rejectedError) Unwrap() []error { return []error{errRejected, e.err} }
+
 // storeBatch stores the Batch encoded in data in one transaction, within
-// storeTimeout.
+// storeTimeout. An error for what the Batch holds is errRejected: a Batch
+// that doesn't decode, or one Postgres refuses as invalid data or as breaking
+// a constraint. Any other error, such as a database that can't be reached,
+// isn't.
 //
 // Each Message gets a span, in the Message's trace when the relay sent its
 // context, and its Deliveries keep the span's context. Every Attempt for a
@@ -93,7 +111,7 @@ func (in *Intake) handle(ctx context.Context, m *nats.Msg) {
 func (in *Intake) storeBatch(ctx context.Context, data []byte) error {
 	batch, err := decodeBatch(data, in.now())
 	if err != nil {
-		return err
+		return rejectedError{err}
 	}
 	var (
 		messages   []deliverydb.InsertMessageParams
@@ -130,7 +148,21 @@ func (in *Intake) storeBatch(ctx context.Context, data []byte) error {
 	for _, span := range spans {
 		telemetry.End(span, outcome, err)
 	}
+	if refusesContent(err) {
+		return rejectedError{err}
+	}
 	return err
+}
+
+// refusesContent reports whether err is Postgres refusing what it was given:
+// invalid data (SQLSTATE class 22) or a broken constraint (class 23). Those
+// come back for the same rows whatever the state of the database.
+func refusesContent(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	return strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23")
 }
 
 // batchMessage is one Message of a Batch, decoded into the rows that store

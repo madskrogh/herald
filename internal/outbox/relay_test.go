@@ -177,16 +177,22 @@ func TestRelayParksAMessageTheDispatcherAlwaysRejects(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// poison is which of the four Messages, by position in the outbox,
-		// the dispatcher rejects.
+		// messages is how many Messages are in the outbox.
+		messages int
+		// poison is which of the Messages, by position in the outbox, the
+		// dispatcher rejects.
 		poison []int
-		// handedOff is how many of the four the relay hands off.
+		// handedOff is how many of them the relay hands off.
 		handedOff int
 	}{
-		{"first", []int{0}, 3},
-		{"in the middle", []int{2}, 3},
-		{"last", []int{3}, 3},
-		{"two of them", []int{0, 2}, 2},
+		{"first", 4, []int{0}, 3},
+		{"in the middle", 4, []int{2}, 3},
+		{"last", 4, []int{3}, 3},
+		{"two of them", 4, []int{0, 2}, 2},
+		// No Message of the Batch is committed, so only the rejections show
+		// that the Messages are to blame.
+		{"all of them", 4, []int{0, 1, 2, 3}, 0},
+		{"alone in the outbox", 1, []int{0}, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -195,7 +201,7 @@ func TestRelayParksAMessageTheDispatcherAlwaysRejects(t *testing.T) {
 			app := env.application(t)
 			app.endpoint(t, "https://example.com/webhooks", nil)
 			var messages []ingest.Message
-			for i := range 4 {
+			for i := range tt.messages {
 				messages = append(messages, app.message(t, "invoice.paid", fmt.Appendf(nil, `{"invoice": %d}`, i)))
 			}
 			poison := map[string]bool{}
@@ -388,6 +394,154 @@ func TestRelayParksNothingWhenTheDispatcherFailsAsAWhole(t *testing.T) {
 		if got := len(env.storedDeliveries(t, msg)); got != 1 {
 			t.Errorf("Message %s: stored %d Deliveries, want 1", msg.ID, got)
 		}
+	}
+}
+
+// TestRelayParksNothingWhenTheDispatcherFailsDuringTheSearch has a dispatcher
+// that rejects a Batch, commits the first Message alone, and then fails as a
+// whole before the second is sent alone. The second was never rejected alone,
+// so it isn't parked: the round fails, and both Messages wait in the outbox
+// until a dispatcher stores them.
+func TestRelayParksNothingWhenTheDispatcherFailsDuringTheSearch(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	env := newEnv(t)
+	app := env.application(t)
+	app.endpoint(t, "https://example.com/webhooks", nil)
+	first := app.message(t, "invoice.paid", []byte(`{"invoice": 1}`))
+	second := app.message(t, "invoice.paid", []byte(`{"invoice": 2}`))
+	relay := env.relay(t, outbox.Config{})
+	dispatcherSubject := natstest.Subject(t)
+	env.dispatcher(t, dispatcherSubject)
+	var batches atomic.Int32
+	failing := env.respond(t, env.subject, func(batch *handoffv1.Batch) *handoffv1.BatchReply {
+		switch batches.Add(1) {
+		case 1:
+			return &handoffv1.BatchReply{Committed: false, Error: "payload violates a constraint", Rejected: true}
+		case 2:
+			return env.forward(t, dispatcherSubject, batch)
+		default:
+			return &handoffv1.BatchReply{Committed: false, Error: "database unavailable"}
+		}
+	})
+
+	n, _, err := relay.RunOnce(t.Context(), handedOff)
+	if err == nil {
+		t.Error("RunOnce succeeded while the dispatcher failed as a whole, want an error")
+	}
+	if n != 0 {
+		t.Errorf("RunOnce handed off %d Messages, want 0", n)
+	}
+	// The control for the check below: the round got as far as sending the
+	// second Message alone, where the old rule would have parked it.
+	if got := batches.Load(); got != 3 {
+		t.Errorf("the dispatcher was sent %d Batches, want 3", got)
+	}
+	want := []ingest.MessageStatus{{ID: first.ID}, {ID: second.ID}}
+	if diff := cmp.Diff(want, env.tenantMessages(t, app)); diff != "" {
+		t.Errorf("Messages after the failed round (-want +got):\n%s", diff)
+	}
+
+	if err := failing.Unsubscribe(); err != nil {
+		t.Fatalf("unsubscribe: %v", err)
+	}
+	env.dispatcher(t, env.subject)
+	n, _, err = relay.RunOnce(t.Context(), handedOff)
+	if err != nil {
+		t.Fatalf("second RunOnce: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("second RunOnce handed off %d Messages, want 2", n)
+	}
+}
+
+// TestRelayParksNothingTheDispatcherDoesNotSayItRejects has a dispatcher that
+// predates rejected: it refuses one Message, alone or with the other, and
+// stores the other alone, without saying it rejects anything. Only a
+// rejection blames a Message, so none is parked, and the round fails.
+func TestRelayParksNothingTheDispatcherDoesNotSayItRejects(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	env := newEnv(t)
+	app := env.application(t)
+	app.endpoint(t, "https://example.com/webhooks", nil)
+	good := app.message(t, "invoice.paid", []byte(`{"invoice": 1}`))
+	bad := app.message(t, "invoice.paid", []byte(`{"invoice": 2}`))
+	relay := env.relay(t, outbox.Config{})
+	dispatcherSubject := natstest.Subject(t)
+	env.dispatcher(t, dispatcherSubject)
+	env.respond(t, env.subject, func(batch *handoffv1.Batch) *handoffv1.BatchReply {
+		for _, m := range batch.GetMessages() {
+			if m.GetId() == bad.ID.String() {
+				return &handoffv1.BatchReply{Committed: false, Error: "payload violates a constraint"}
+			}
+		}
+		return env.forward(t, dispatcherSubject, batch)
+	})
+
+	n, _, err := relay.RunOnce(t.Context(), handedOff)
+	if err == nil {
+		t.Error("RunOnce succeeded on a Batch that was not committed, want an error")
+	}
+	if n != 0 {
+		t.Errorf("RunOnce handed off %d Messages, want 0", n)
+	}
+	want := []ingest.MessageStatus{{ID: good.ID}, {ID: bad.ID}}
+	if diff := cmp.Diff(want, env.tenantMessages(t, app)); diff != "" {
+		t.Errorf("Messages after the round (-want +got):\n%s", diff)
+	}
+}
+
+// TestRelayHandsOffAMessageAnOperatorUnparks parks a Message the dispatcher
+// rejects, then has an operator clear its parking time and error once the
+// dispatcher takes it. The Message is back in the outbox, and the next round
+// hands it off.
+func TestRelayHandsOffAMessageAnOperatorUnparks(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	env := newEnv(t)
+	app := env.application(t)
+	app.endpoint(t, "https://example.com/webhooks", nil)
+	msg := app.message(t, "invoice.paid", []byte(`{"invoice": 1}`))
+	relay := env.relay(t, outbox.Config{})
+	dispatcherSubject := natstest.Subject(t)
+	env.dispatcher(t, dispatcherSubject)
+	var fixed atomic.Bool
+	env.respond(t, env.subject, func(batch *handoffv1.Batch) *handoffv1.BatchReply {
+		if !fixed.Load() {
+			return &handoffv1.BatchReply{Committed: false, Error: "payload violates a constraint", Rejected: true}
+		}
+		return env.forward(t, dispatcherSubject, batch)
+	})
+	if _, _, err := relay.RunOnce(t.Context(), handedOff); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if diff := cmp.Diff([]ingest.MessageStatus{{ID: msg.ID, Parked: true}}, env.tenantMessages(t, app)); diff != "" {
+		t.Fatalf("Messages after the first round (-want +got):\n%s", diff)
+	}
+
+	fixed.Store(true)
+	if err := env.ingest.UnparkMessage(t.Context(), msg.ID); err != nil {
+		t.Fatalf("UnparkMessage: %v", err)
+	}
+	n, _, err := relay.RunOnce(t.Context(), handedOff)
+	if err != nil {
+		t.Fatalf("second RunOnce: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("second RunOnce handed off %d Messages, want 1", n)
+	}
+	if diff := cmp.Diff([]ingest.MessageStatus{{ID: msg.ID, HandedOff: true}}, env.tenantMessages(t, app)); diff != "" {
+		t.Errorf("Messages after the second round (-want +got):\n%s", diff)
+	}
+	if !env.isStored(t, msg) {
+		t.Error("the dispatcher didn't store the unparked Message")
 	}
 }
 
@@ -1036,7 +1190,8 @@ func runOnceInBackground(t *testing.T, relay *outbox.Relay) <-chan roundResult {
 
 // rejecting puts a dispatcher behind the test's subject that rejects, with
 // reason, every Batch that holds one of the bad Messages, as a database
-// constraint would, and stores the rest. It returns how many Batches it has
+// constraint would, saying it rejects it for what it holds, and stores the
+// rest. It returns how many Batches it has
 // rejected.
 func (e *env) rejecting(t *testing.T, reason string, bad ...uuid.UUID) *atomic.Int32 {
 	t.Helper()
@@ -1047,7 +1202,7 @@ func (e *env) rejecting(t *testing.T, reason string, bad ...uuid.UUID) *atomic.I
 		for _, m := range batch.GetMessages() {
 			if slices.ContainsFunc(bad, func(id uuid.UUID) bool { return id.String() == m.GetId() }) {
 				rejected.Add(1)
-				return &handoffv1.BatchReply{Committed: false, Error: reason}
+				return &handoffv1.BatchReply{Committed: false, Error: reason, Rejected: true}
 			}
 		}
 		return e.forward(t, dispatcherSubject, batch)
@@ -1105,6 +1260,17 @@ func (e *env) isStored(t *testing.T, msg ingest.Message) bool {
 		t.Fatalf("Delivery(%s): %v", msg.Deliveries[0].ID, err)
 	}
 	return err == nil
+}
+
+// tenantMessages returns where each of a's Tenant's Messages is, in ID
+// order.
+func (e *env) tenantMessages(t *testing.T, a app) []ingest.MessageStatus {
+	t.Helper()
+	got, err := e.ingest.TenantMessages(t.Context(), a.tenantID)
+	if err != nil {
+		t.Fatalf("TenantMessages: %v", err)
+	}
+	return got
 }
 
 // storedDeliveries returns msg's Deliveries as the dispatcher stored them,

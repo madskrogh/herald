@@ -370,7 +370,15 @@ type BatchReply struct {
 	Committed bool `protobuf:"varint,1,opt,name=committed,proto3" json:"committed,omitempty"`
 	// Why the Batch was not committed, for the relay's logs. Empty when
 	// committed is true.
-	Error         string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	// True when the Batch was not committed because of what it holds, so
+	// that a dispatcher would refuse it again whatever its state: a Message it
+	// can't decode, or one its database refuses as invalid data or as
+	// breaking a constraint. The relay then looks for the Messages to blame,
+	// and parks them. False for every other failure, such as a database that
+	// is unreachable, which may pass, and from a dispatcher that predates the
+	// field: no Message is to blame, and the Batch is sent again later.
+	Rejected      bool `protobuf:"varint,3,opt,name=rejected,proto3" json:"rejected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -419,6 +427,13 @@ func (x *BatchReply) GetError() string {
 	return ""
 }
 
+func (x *BatchReply) GetRejected() bool {
+	if x != nil {
+		return x.Rejected
+	}
+	return false
+}
+
 var File_herald_handoff_v1_handoff_proto protoreflect.FileDescriptor
 
 const file_herald_handoff_v1_handoff_proto_rawDesc = "" +
@@ -447,11 +462,12 @@ const file_herald_handoff_v1_handoff_proto_rawDesc = "" +
 	"\rSigningSecret\x12\x1e\n" +
 	"\n" +
 	"ciphertext\x18\x01 \x01(\fR\n" +
-	"ciphertext\"@\n" +
+	"ciphertext\"\\\n" +
 	"\n" +
 	"BatchReply\x12\x1c\n" +
 	"\tcommitted\x18\x01 \x01(\bR\tcommitted\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05errorB\xd1\x01\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12\x1a\n" +
+	"\brejected\x18\x03 \x01(\bR\brejectedB\xd1\x01\n" +
 	"\x15com.herald.handoff.v1B\fHandoffProtoP\x01ZDgithub.com/madskrogh/herald/internal/gen/herald/handoff/v1;handoffv1\xa2\x02\x03HHX\xaa\x02\x11Herald.Handoff.V1\xca\x02\x11Herald\\Handoff\\V1\xe2\x02\x1dHerald\\Handoff\\V1\\GPBMetadata\xea\x02\x13Herald::Handoff::V1b\x06proto3"
 
 var (

@@ -3,6 +3,7 @@ package delivery_test
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"testing"
 	"time"
 	"uuid"
@@ -227,6 +228,14 @@ func TestIntakeRejectsABatchItCannotStore(t *testing.T) {
 			},
 		},
 		{
+			// Postgres refuses this one as invalid data: text can't hold a
+			// NUL byte, though a protobuf string can.
+			name: "Event type with a NUL byte",
+			data: func(t *testing.T) []byte {
+				return encode(t, func(b *handoffv1.Batch) { b.Messages[1].EventType = "invoice\x00voided" })
+			},
+		},
+		{
 			// Postgres rejects this one, after the first Message is inserted.
 			name: "Endpoint without signing secrets",
 			data: func(t *testing.T) []byte {
@@ -247,11 +256,54 @@ func TestIntakeRejectsABatchItCannotStore(t *testing.T) {
 
 			got := in.sendBytes(t, tt.data(t))
 
-			if got.GetCommitted() || got.GetError() == "" {
-				t.Errorf("reply is %v, want committed = false with an error", got)
+			if got.GetCommitted() || !got.GetRejected() || got.GetError() == "" {
+				t.Errorf("reply is %v, want committed = false and rejected = true, with an error", got)
 			}
 			if diff := cmp.Diff(rowCounts{}, in.countRows(t)); diff != "" {
 				t.Errorf("rows (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestIntakeRejectsNothingWhenItCannotStoreAnyBatch sends a valid Batch to
+// an intake whose database fails as a whole. The Batch isn't stored, and the
+// reply doesn't reject it: a Message isn't to blame.
+func TestIntakeRejectsNothingWhenItCannotStoreAnyBatch(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	tests := []struct {
+		name  string
+		dbURL func(t *testing.T) string
+	}{
+		{
+			name: "database that doesn't exist",
+			dbURL: func(t *testing.T) string {
+				u, err := url.Parse(pgtest.NewDatabase(t))
+				if err != nil {
+					t.Fatalf("parse database URL: %v", err)
+				}
+				u.Path += "_missing"
+				return u.String()
+			},
+		},
+		{
+			// As when the dispatcher starts before its migrations have run.
+			name:  "schema not migrated",
+			dbURL: pgtest.NewDatabase,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := newTestIntakeOn(t.Context(), t, tt.dbURL(t), nil)
+
+			got := in.send(t, testBatch())
+
+			if got.GetCommitted() || got.GetRejected() || got.GetError() == "" {
+				t.Errorf("reply is %v, want committed = false and rejected = false, with an error", got)
 			}
 		})
 	}

@@ -106,7 +106,7 @@ func (r *Relay) Run(ctx context.Context) {
 // MaxMessages Messages from the outbox (fewer after rounds whose Messages
 // didn't all fit in a Batch), sends as many as fit in one Batch, and marks
 // them handed off once a dispatcher has committed them. A Message that a
-// dispatcher rejects on its own is parked instead (see send), and logged. It
+// dispatcher rejects alone is parked instead (see send), and logged. It
 // returns how many Messages it handed off, and whether more may be waiting: it
 // claimed as many as it asked for, or sent or parked fewer than it claimed. On
 // an error, none are handed off or parked.
@@ -163,13 +163,12 @@ func (r *Relay) RunOnce(ctx context.Context, now time.Time) (handedOff int, more
 // as one Batch. The rest stay in the outbox for a later round. It starts the
 // spans of the Batch and of each Message in it in spans.
 //
-// If the dispatcher doesn't commit the Batch, send looks for the Message that
-// makes it fail: it sends each half of the Batch on its own, and each half
-// that fails in turn, until it has the Messages that fail alone. Those are
-// parked, but only if a dispatcher committed some other Message of the Batch.
-// A dispatcher that commits none may be failing as a whole (its database is
-// down, say), and then no Message is to blame: the round fails and the
-// Messages wait in the outbox.
+// If a dispatcher rejects the Batch for what it holds, send looks for the
+// Messages to blame: it sends each half of the Batch on its own, and each half
+// rejected in turn, until it has the Messages rejected alone, which are
+// parked. Any other failure, at the start or during the search, may be the
+// dispatcher failing as a whole (its database is down, say), and then no
+// Message is to blame: the round fails and the Messages wait in the outbox.
 func (r *Relay) send(ctx context.Context, messages []ingest.OutboxMessage, spans *roundSpans) (ingest.SendResult, error) {
 	// The server's maximum payload, which it told the connection.
 	batch := pack(messages, int(r.nc.MaxPayload()))
@@ -184,76 +183,61 @@ func (r *Relay) send(ctx context.Context, messages []ingest.OutboxMessage, spans
 		return ingest.SendResult{Parked: []ingest.ParkedMessage{{ID: messages[0].ID, Reason: reason}}}, nil
 	}
 	spans.start(ctx, r.tracer, messages[:n], batch.GetMessages())
-	committed, reason, err := r.request(ctx, batch.GetMessages())
-	if err != nil {
-		return ingest.SendResult{}, err
-	}
-	if committed {
-		return ingest.SendResult{HandedOff: messageIDs(messages[:n])}, nil
-	}
 	var sent ingest.SendResult
-	if err := r.bisect(ctx, messages[:n], batch.GetMessages(), reason, &sent); err != nil {
+	if err := r.sendPart(ctx, messages[:n], batch.GetMessages(), &sent); err != nil {
 		return ingest.SendResult{}, err
-	}
-	if len(sent.HandedOff) == 0 {
-		return ingest.SendResult{}, fmt.Errorf("batch not committed: %s", reason)
 	}
 	return sent, nil
 }
 
-// bisect finds which of messages a dispatcher rejects on their own. It was
-// told, with reason, that it didn't commit them together; encoded holds the
-// same Messages as they are sent. It adds the Messages a dispatcher commits
-// to sent.HandedOff, and those that fail alone to sent.Parked.
-func (r *Relay) bisect(ctx context.Context, messages []ingest.OutboxMessage, encoded []*handoffv1.Message, reason string, sent *ingest.SendResult) error {
-	if len(messages) == 1 {
-		sent.Parked = append(sent.Parked, ingest.ParkedMessage{ID: messages[0].ID, Reason: reason})
+// sendPart sends messages to the dispatchers as one Batch; encoded holds the
+// same Messages as they are sent. It adds them to sent.HandedOff if a
+// dispatcher commits them. If one rejects them, it sends each half on its
+// own in turn, and adds a Message rejected alone to sent.Parked. Any other
+// failure is an error: it says nothing about the Messages.
+func (r *Relay) sendPart(ctx context.Context, messages []ingest.OutboxMessage, encoded []*handoffv1.Message, sent *ingest.SendResult) error {
+	reply, err := r.request(ctx, encoded)
+	if err != nil {
+		return err
+	}
+	switch {
+	case reply.GetCommitted():
+		sent.HandedOff = append(sent.HandedOff, messageIDs(messages)...)
+		return nil
+	case !reply.GetRejected():
+		return fmt.Errorf("batch not committed: %s", reply.GetError())
+	case len(messages) == 1:
+		sent.Parked = append(sent.Parked, ingest.ParkedMessage{ID: messages[0].ID, Reason: reply.GetError()})
 		return nil
 	}
 	mid := len(messages) / 2
-	for _, half := range []struct {
-		messages []ingest.OutboxMessage
-		encoded  []*handoffv1.Message
-	}{
-		{messages[:mid], encoded[:mid]},
-		{messages[mid:], encoded[mid:]},
-	} {
-		committed, reason, err := r.request(ctx, half.encoded)
-		if err != nil {
-			return err
-		}
-		if committed {
-			sent.HandedOff = append(sent.HandedOff, messageIDs(half.messages)...)
-			continue
-		}
-		if err := r.bisect(ctx, half.messages, half.encoded, reason, sent); err != nil {
-			return err
-		}
+	if err := r.sendPart(ctx, messages[:mid], encoded[:mid], sent); err != nil {
+		return err
 	}
-	return nil
+	return r.sendPart(ctx, messages[mid:], encoded[mid:], sent)
 }
 
-// request sends messages to the dispatchers as one Batch and reports whether
-// a dispatcher committed it, and if not, why. A reply that doesn't say so, or
-// none within RequestTimeout, is an error: it says nothing about the Messages.
-func (r *Relay) request(ctx context.Context, messages []*handoffv1.Message) (committed bool, reason string, err error) {
+// request sends messages to the dispatchers as one Batch and returns a
+// dispatcher's reply. No reply within RequestTimeout, or one that doesn't
+// decode, is an error: it says nothing about the Messages.
+func (r *Relay) request(ctx context.Context, messages []*handoffv1.Message) (*handoffv1.BatchReply, error) {
 	data, err := proto.Marshal(&handoffv1.Batch{Messages: messages})
 	if err != nil {
-		return false, "", fmt.Errorf("encode batch: %w", err)
+		return nil, fmt.Errorf("encode batch: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.cfg.RequestTimeout)
 	defer cancel()
 	resp, err := r.nc.RequestWithContext(ctx, r.cfg.Subject, data)
 	if err != nil {
-		return false, "", fmt.Errorf("send batch: %w", err)
+		return nil, fmt.Errorf("send batch: %w", err)
 	}
-	// Only an explicit committed = true counts (see BatchReply). A reply that
-	// doesn't decode is not one.
+	// Only an explicit committed = true counts as committed, and only an
+	// explicit rejected = true as rejected (see BatchReply).
 	var reply handoffv1.BatchReply
 	if err := proto.Unmarshal(resp.Data, &reply); err != nil {
-		return false, "", fmt.Errorf("decode batch reply: %w", err)
+		return nil, fmt.Errorf("decode batch reply: %w", err)
 	}
-	return reply.GetCommitted(), reply.GetError(), nil
+	return &reply, nil
 }
 
 func messageIDs(messages []ingest.OutboxMessage) []uuid.UUID {
