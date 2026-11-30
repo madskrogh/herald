@@ -35,8 +35,8 @@ func FuzzPageTokenRoundTrip(f *testing.F) {
 		if err != nil {
 			t.Fatalf("parsePage of the token cut made: %v", err)
 		}
-		if next.after != last {
-			t.Errorf("token %q continues after %s, want %s", token, next.after, last)
+		if next.last != last {
+			t.Errorf("token %q continues after %s, want %s", token, next.last, last)
 		}
 	})
 }

@@ -82,7 +82,7 @@ func (s *endpointServer) ListEndpoints(ctx context.Context, req *tenantv1.ListEn
 	if err != nil {
 		return nil, err
 	}
-	eps, err := s.store.ListEndpoints(ctx, tenantID(ctx), applicationID, p.after, p.fetch())
+	eps, err := s.store.ListEndpoints(ctx, tenantID(ctx), applicationID, p.last, p.fetch())
 	if err != nil {
 		return nil, err
 	}

@@ -75,8 +75,8 @@ func (s *messageServer) ListMessages(ctx context.Context, req *tenantv1.ListMess
 	if err != nil {
 		return nil, err
 	}
-	before := p.after
-	if before == uuid.Nil() {
+	before := p.last
+	if p.first() {
 		// The first page: every ID is below the maximum.
 		before = uuid.Max()
 	}

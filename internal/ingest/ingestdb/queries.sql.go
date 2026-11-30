@@ -558,11 +558,10 @@ func (q *Queries) ListEndpoints(ctx context.Context, arg ListEndpointsParams) ([
 }
 
 const listMessages = `-- name: ListMessages :many
-SELECT m.id, m.tenant_id, m.application_id, m.event_type, m.payload, m.idempotency_key, m.created_at, m.handed_off_at, m.parked_at, m.park_error, m.traceparent
-FROM ingest.messages m
-JOIN ingest.applications a ON a.id = m.application_id
-WHERE a.tenant_id = $1 AND m.application_id = $2 AND m.id < $3
-ORDER BY m.id DESC
+SELECT id, tenant_id, application_id, event_type, payload, idempotency_key, created_at, handed_off_at, parked_at, park_error, traceparent
+FROM ingest.messages
+WHERE tenant_id = $1 AND application_id = $2 AND id < $3
+ORDER BY id DESC
 LIMIT $4
 `
 

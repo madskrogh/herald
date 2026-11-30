@@ -118,11 +118,10 @@ WHERE tenant_id = @tenant_id AND id = @id;
 -- name: ListMessages :many
 -- A page of the Messages of the Tenant's Application, newest first: those
 -- before the ID @before, in descending ID order.
-SELECT m.*
-FROM ingest.messages m
-JOIN ingest.applications a ON a.id = m.application_id
-WHERE a.tenant_id = @tenant_id AND m.application_id = @application_id AND m.id < @before
-ORDER BY m.id DESC
+SELECT *
+FROM ingest.messages
+WHERE tenant_id = @tenant_id AND application_id = @application_id AND id < @before
+ORDER BY id DESC
 LIMIT @max_results;
 
 -- name: ListDeliveries :many

@@ -44,7 +44,7 @@ func (s *applicationServer) ListApplications(ctx context.Context, req *tenantv1.
 	if err != nil {
 		return nil, err
 	}
-	applications, err := s.store.ListApplications(ctx, tenantID(ctx), p.after, p.fetch())
+	applications, err := s.store.ListApplications(ctx, tenantID(ctx), p.last, p.fetch())
 	if err != nil {
 		return nil, err
 	}
