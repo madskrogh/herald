@@ -117,8 +117,8 @@ func (r *Relay) Run(ctx context.Context) {
 // still locked.
 //
 // The round is one transaction, which stays open, holding the claimed rows,
-// while it waits up to RequestTimeout for each reply. A Batch that is not
-// committed is sent again in parts, so a round can wait for several.
+// while it waits up to RequestTimeout for each reply. A Batch a dispatcher
+// rejects is sent again in parts, so a round can wait for several.
 func (r *Relay) RunOnce(ctx context.Context, now time.Time) (handedOff int, more bool, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
