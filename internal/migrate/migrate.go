@@ -78,7 +78,8 @@ func Run(ctx context.Context, databaseURL string, schema Schema, fsys fs.FS, log
 }
 
 // lockRetry is how long a run waits between tries for the migration lock.
-// A migration takes seconds at least, so the wait adds little.
+// Any interval will do (R-124): a migration takes seconds at least, so the
+// wait adds little.
 const lockRetry = 100 * time.Millisecond
 
 // lock takes the session-level advisory lock named name on conn, trying

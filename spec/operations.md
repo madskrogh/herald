@@ -152,6 +152,12 @@ Why: a deployer can't always prevent the overlap, and two runs applying the same
 | two `herald-api migrate` at once, on a schema two migrations behind | one applies both migrations, the other then finds the schema current; both exit 0 |
 | `herald-api migrate` and `herald-dispatcher migrate` at once | each applies its own schema's migrations; both exit 0 |
 
+### R-124 · implemented
+
+A `migrate` run waiting for its turn (R-102) MAY wait until it is stopped, and MAY check whether it is its turn at any interval. While it waits, it MUST NOT keep another run's migrations from finishing.
+
+Why: whatever starts the step, a Job's deadline or a deploy's timeout, knows how long a deploy may take, and Herald doesn't, so the bound is left to it. Any interval serves, since a migration takes far longer than one check. A migration that builds an index without blocking writes waits for every other session's open statement to end, so a run that waited inside a statement for its turn would keep the run ahead of it from ever finishing (#168).
+
 ### R-103 · planned
 
 A service MUST start, and keep running, while Postgres or NATS is unreachable, and keep trying to reach it.
