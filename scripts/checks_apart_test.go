@@ -53,12 +53,14 @@ func TestChecksApart(t *testing.T) {
 					"scripts/checks_apart_test.go",
 					"docs/testing.md",
 					"spec/postgres-columns.md",
+					"internal/pgcolumns/pgcolumns.go",
+					"internal/pgcolumns/pgcolumnsdb/queries.sql.go",
 				)
 			},
 		},
 		{
-			// The column list names what the harness may read, and the
-			// harness schema must match it exactly.
+			// The column list names what the harness may read and write,
+			// and the harness schema must match it exactly.
 			name: "the column list and a Go file",
 			change: func(t *testing.T, dir string) {
 				write(t, dir, "spec/postgres-columns.md", "internal/delivery/worker.go")
@@ -73,6 +75,18 @@ func TestChecksApart(t *testing.T) {
 			name: "the column list and the harness schema",
 			change: func(t *testing.T, dir string) {
 				write(t, dir, "spec/postgres-columns.md", "internal/e2e/postgres/schema/00001_column_list.sql")
+			},
+		},
+		{
+			// A migration can't loosen the check that judges it.
+			name: "the column list's check and a migration",
+			change: func(t *testing.T, dir string) {
+				write(t, dir, "internal/pgcolumns/migrated_test.go", "internal/ingest/migrations/00009_drop_column.sql")
+			},
+			fails: true,
+			output: []string{
+				"check files:\n  internal/pgcolumns/migrated_test.go\n",
+				"other files:\n  internal/ingest/migrations/00009_drop_column.sql\n",
 			},
 		},
 		{
