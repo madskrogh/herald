@@ -119,7 +119,7 @@ Why: a Tenant then can't choose Herald's trace IDs, join its own traces to Heral
 
 Each list Deliveries and list Attempts call MUST have a `read_deliveries` or `read_attempts` span from the dispatcher that answered it, a child of the call's `tenant_api.call` span.
 
-Why: a call that reads from the dispatchers is slow or fails on one side or the other, and the trace shows which. The call's span is a root ([R-83](#r-83--implemented)), so the dispatcher continues the trace of the call, not the Tenant's.
+Why: a call that reads from the dispatchers is slow or fails on one side or the other, and the trace shows which. The call's span is a root ([R-83](#r-83--implemented)), so the dispatcher continues the trace of the call, not the Tenant's. A call that fails before a dispatcher gets its request, such as one for a Message that isn't the Tenant's or one no dispatcher answers, has no read span.
 
 | Span | Service | Parent |
 |---|---|---|

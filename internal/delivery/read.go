@@ -90,14 +90,22 @@ func (r *Reader) answer(ctx context.Context, m *nats.Msg, handle func(context.Co
 	}
 }
 
-// listDeliveries reads the Deliveries a ListDeliveriesRequest asks for. Its
-// error is for a request that doesn't decode, which is left unanswered. One
-// with an ID that isn't a UUID is answered as not read, without a span:
-// herald-api sends only valid IDs, so it is a bug on its side.
+// maxReadLimit is the most results a request may ask for: a bound on what one
+// reply holds, well above the Tenant API's largest page.
+const maxReadLimit = 1000
+
+// listDeliveries reads the Deliveries a ListDeliveriesRequest asks for. A
+// request that doesn't decode, has a limit out of range or an ID that isn't a
+// UUID is answered as not read, without a span: herald-api sends only valid
+// requests, so it is a bug on its side. The error return is for a reply that
+// can't be made, which is left unanswered.
 func (r *Reader) listDeliveries(ctx context.Context, m *nats.Msg) (proto.Message, error) {
 	req := &readv1.ListDeliveriesRequest{}
 	if err := proto.Unmarshal(m.Data, req); err != nil {
-		return nil, fmt.Errorf("decode request: %w", err)
+		return &readv1.ListDeliveriesReply{Error: fmt.Sprintf("decode request: %v", err)}, nil
+	}
+	if req.GetLimit() < 1 || req.GetLimit() > maxReadLimit {
+		return &readv1.ListDeliveriesReply{Error: fmt.Sprintf("limit %d is not from 1 to %d", req.GetLimit(), maxReadLimit)}, nil
 	}
 	tenantID, messageID, after, err := parseIDs(req.GetTenantId(), req.GetMessageId(), req.GetAfter())
 	if err != nil {
@@ -129,7 +137,10 @@ func (r *Reader) listDeliveries(ctx context.Context, m *nats.Msg) (proto.Message
 func (r *Reader) listAttempts(ctx context.Context, m *nats.Msg) (proto.Message, error) {
 	req := &readv1.ListAttemptsRequest{}
 	if err := proto.Unmarshal(m.Data, req); err != nil {
-		return nil, fmt.Errorf("decode request: %w", err)
+		return &readv1.ListAttemptsReply{Error: fmt.Sprintf("decode request: %v", err)}, nil
+	}
+	if req.GetLimit() < 1 || req.GetLimit() > maxReadLimit {
+		return &readv1.ListAttemptsReply{Error: fmt.Sprintf("limit %d is not from 1 to %d", req.GetLimit(), maxReadLimit)}, nil
 	}
 	tenantID, deliveryID, _, err := parseIDs(req.GetTenantId(), req.GetDeliveryId(), "")
 	if err != nil {

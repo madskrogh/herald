@@ -133,6 +133,16 @@ func TestReaderRefusesARequestItCannotRead(t *testing.T) {
 	if got.GetRead() || got.GetError() == "" {
 		t.Errorf("ListDeliveries with a bad Tenant ID = %v, want not read, with an error", got)
 	}
+	for _, limit := range []int32{0, -1, 1001} {
+		got := r.deliveries(t, &readv1.ListDeliveriesRequest{TenantId: tenantID, MessageId: messageID1, Limit: limit})
+		if got.GetRead() || got.GetError() == "" {
+			t.Errorf("ListDeliveries with limit %d = %v, want not read, with an error", limit, got)
+		}
+		gotLimit := r.attempts(t, &readv1.ListAttemptsRequest{TenantId: tenantID, DeliveryId: deliveryID1, Limit: limit})
+		if gotLimit.GetRead() || gotLimit.GetNotFound() || gotLimit.GetError() == "" {
+			t.Errorf("ListAttempts with limit %d = %v, want not read, with an error", limit, gotLimit)
+		}
+	}
 	gotAttempts := r.attempts(t, &readv1.ListAttemptsRequest{TenantId: tenantID, DeliveryId: "not-a-uuid", Limit: 10})
 	if gotAttempts.GetRead() || gotAttempts.GetNotFound() || gotAttempts.GetError() == "" {
 		t.Errorf("ListAttempts with a bad Delivery ID = %v, want not read, with an error", gotAttempts)

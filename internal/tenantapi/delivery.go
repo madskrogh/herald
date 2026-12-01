@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"uuid"
 
@@ -60,7 +61,17 @@ func (s *deliveryServer) ListDeliveries(ctx context.Context, req *tenantv1.ListD
 	if err != nil {
 		return nil, err
 	}
-	deliveries, next := cut(p, deliveries, func(d *readv1.Delivery) uuid.UUID { return uuid.MustParse(d.GetId()) })
+	// A dispatcher sends only valid IDs. One that doesn't is as good as one
+	// that can't read.
+	ids := make(map[*readv1.Delivery]uuid.UUID, len(deliveries))
+	for _, d := range deliveries {
+		id, err := uuid.Parse(d.GetId())
+		if err != nil {
+			return nil, fmt.Errorf("%w: Delivery ID %q: %w", deliveryread.ErrUnavailable, d.GetId(), err)
+		}
+		ids[d] = id
+	}
+	deliveries, next := cut(p, deliveries, func(d *readv1.Delivery) uuid.UUID { return ids[d] })
 	resp := &tenantv1.ListDeliveriesResponse{NextPageToken: next}
 	for _, d := range deliveries {
 		resp.Deliveries = append(resp.Deliveries, &tenantv1.Delivery{

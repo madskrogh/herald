@@ -122,6 +122,19 @@ Why: the two services are rolled out one after the other, so for a while each ru
 | change a field's number or type | no |
 | remove a field without reserving its number | no |
 
+### R-131 · implemented
+
+A change to the read package `herald.read.v1` ([`read.proto`](../proto/herald/read/v1/read.proto)), which herald-api asks the dispatchers for Deliveries and Attempts in, MUST keep its wire encoding compatible with the version before it, as R-58 says of `herald.handoff.v1`.
+
+Why: the same as R-58: the services are rolled out one after the other, so a herald-api and a herald-dispatcher one release apart answer each other's requests ([ADR 0002](../docs/adr/0002-two-services-outbox-nats-handoff.md)). A reply that isn't an explicit read counts as a failed read (R-129), so a dispatcher that can't read a request answers a Tenant with `UNAVAILABLE`, not with an empty list.
+
+| Change to `herald.read.v1` | Allowed |
+|---|---|
+| add a field | yes |
+| rename a field, keeping its number | yes |
+| change a field's number or type | no |
+| remove a field without reserving its number | no |
+
 ### R-119 · planned
 
 Beyond R-58's encoding, a change to the relay MUST keep setting every field of `herald.handoff.v1` that the dispatcher of the release before it requires, with a value that dispatcher accepts.
