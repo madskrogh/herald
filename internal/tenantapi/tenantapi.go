@@ -206,6 +206,8 @@ func statusErrors(logger *slog.Logger) grpc.UnaryServerInterceptor {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, status.FromContextError(err).Err()
 		}
+		// A Message of another Tenant, and a Delivery a dispatcher doesn't have
+		// for this Tenant, look the same as one that doesn't exist (R-23).
 		if errors.Is(err, ingest.ErrNotFound) || errors.Is(err, deliveryread.ErrNotFound) {
 			return nil, status.Error(codes.NotFound, "not found")
 		}
