@@ -29,7 +29,7 @@ A change in the behaviour comparison ([docs/testing.md](../testing.md)) that no 
 
 ### Postgres columns
 
-These are what the scenario writes for setup and reads for final state. This table is the column list's first statement; once the column list is a data file, that file is its home.
+These are what the scenario writes for setup. This table is the column list's first statement; once the column list is a data file, that file is its home.
 
 | Table | Columns | What must hold |
 |---|---|---|
