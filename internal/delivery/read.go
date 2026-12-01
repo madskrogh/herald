@@ -161,9 +161,8 @@ func (r *Reader) listAttempts(ctx context.Context, m *nats.Msg) (proto.Message, 
 	return reply, nil
 }
 
-// readAttempts reads the Attempts of the Tenant's Delivery. Replay doesn't
-// exist yet, so every Attempt is of replay 0, and a page that starts in a
-// later replay holds none.
+// readAttempts reads the Attempts of the Tenant's Delivery, by replay, then by
+// number.
 func (r *Reader) readAttempts(ctx context.Context, tenantID, deliveryID uuid.UUID, req *readv1.ListAttemptsRequest) (*readv1.ListAttemptsReply, string, error) {
 	found, err := r.store.q.DeliveryOfTenant(ctx, deliverydb.DeliveryOfTenantParams{DeliveryID: deliveryID, TenantID: tenantID})
 	if err != nil {
@@ -173,17 +172,15 @@ func (r *Reader) readAttempts(ctx context.Context, tenantID, deliveryID uuid.UUI
 		return &readv1.ListAttemptsReply{NotFound: true}, telemetry.OutcomeNotFound, nil
 	}
 	reply := &readv1.ListAttemptsReply{Read: true}
-	if req.GetFromReplay() > 0 {
-		return reply, telemetry.OutcomeRead, nil
-	}
 	rows, err := r.store.q.ListAttemptsPage(ctx, deliverydb.ListAttemptsPageParams{
-		DeliveryID: deliveryID, FromNumber: req.GetFromNumber(), MaxResults: req.GetLimit(),
+		DeliveryID: deliveryID, FromReplay: req.GetFromReplay(), FromNumber: req.GetFromNumber(), MaxResults: req.GetLimit(),
 	})
 	if err != nil {
 		return nil, telemetry.OutcomeFailed, fmt.Errorf("list attempts of delivery %s: %w", deliveryID, err)
 	}
 	for _, row := range rows {
 		reply.Attempts = append(reply.Attempts, &readv1.Attempt{
+			Replay:       row.Replay,
 			Number:       row.Number,
 			StartedAt:    timestamppb.New(row.StartedAt),
 			StatusCode:   row.StatusCode.Int32,

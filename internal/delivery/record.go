@@ -20,8 +20,11 @@ var ErrLeaseLost = errors.New("lease lost")
 
 // Attempt is one HTTP request made for a Delivery.
 type Attempt struct {
-	// Number counts the Delivery's Attempts from 1. Record numbers each
-	// Attempt it stores and ignores this field; Attempts fills it in.
+	// Replay is the replay the Attempt belongs to: 0 for the Delivery's
+	// original schedule. Number counts the Attempts of a replay from 1.
+	// Record numbers each Attempt it stores and ignores these two fields;
+	// Attempts fills them in.
+	Replay    int
 	Number    int
 	StartedAt time.Time
 	// StatusCode is the response's status, or 0 if there was no response.
@@ -63,7 +66,7 @@ func (s *Store) Record(ctx context.Context, lease Lease, a Attempt, o Outcome) e
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		number, err := q.FinishAttempt(ctx, deliverydb.FinishAttemptParams{
+		finished, err := q.FinishAttempt(ctx, deliverydb.FinishAttemptParams{
 			State:         string(o.State),
 			NextAttemptAt: next,
 			ID:            lease.Delivery.ID,
@@ -77,7 +80,8 @@ func (s *Store) Record(ctx context.Context, lease Lease, a Attempt, o Outcome) e
 		}
 		err = q.InsertAttempt(ctx, deliverydb.InsertAttemptParams{
 			DeliveryID: lease.Delivery.ID,
-			Number:     number,
+			Replay:     finished.Replay,
+			Number:     finished.AttemptCount,
 			StartedAt:  a.StartedAt,
 			StatusCode: pgtype.Int4{Int32: int32(a.StatusCode), Valid: a.StatusCode != 0},
 			LatencyMs:  int32(a.Latency.Milliseconds()),
@@ -87,7 +91,7 @@ func (s *Store) Record(ctx context.Context, lease Lease, a Attempt, o Outcome) e
 			Error:        pgtype.Text{String: a.Error, Valid: a.Error != ""},
 		})
 		if err != nil {
-			return fmt.Errorf("insert attempt %d: %w", number, err)
+			return fmt.Errorf("insert attempt %d: %w", finished.AttemptCount, err)
 		}
 		return nil
 	})
@@ -125,6 +129,7 @@ func (s *Store) Attempts(ctx context.Context, deliveryID uuid.UUID) ([]Attempt, 
 	attempts := make([]Attempt, 0, len(rows))
 	for _, r := range rows {
 		attempts = append(attempts, Attempt{
+			Replay:       int(r.Replay),
 			Number:       int(r.Number),
 			StartedAt:    r.StartedAt,
 			StatusCode:   int(r.StatusCode.Int32),

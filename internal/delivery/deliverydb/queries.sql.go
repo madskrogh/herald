@@ -29,12 +29,12 @@ claimed AS (
         next_attempt_at = $4::timestamptz
     FROM due
     WHERE d.id = due.id
-    RETURNING d.id, d.message_id, d.endpoint_id, d.endpoint_url, d.signing_secrets, d.state, d.next_attempt_at, d.lease_id, d.attempt_count, d.traceparent,
+    RETURNING d.id, d.message_id, d.endpoint_id, d.endpoint_url, d.signing_secrets, d.state, d.next_attempt_at, d.lease_id, d.attempt_count, d.traceparent, d.replay,
               due.next_attempt_at AS due_at
 )
 SELECT c.id, c.message_id, m.tenant_id, m.application_id, m.event_type, m.payload,
        c.endpoint_id, c.endpoint_url, c.signing_secrets, c.state, c.next_attempt_at,
-       c.lease_id::uuid AS lease_id, c.attempt_count, coalesce(c.traceparent, '')::text AS traceparent,
+       c.lease_id::uuid AS lease_id, c.attempt_count, coalesce(c.traceparent, '')::text AS traceparent, c.replay,
        c.due_at::timestamptz AS due_at
 FROM claimed c
 JOIN delivery.messages m ON m.id = c.message_id
@@ -62,6 +62,7 @@ type ClaimEndpointDeliveriesRow struct {
 	LeaseID        uuid.UUID
 	AttemptCount   int32
 	Traceparent    string
+	Replay         int32
 	DueAt          time.Time
 }
 
@@ -98,6 +99,7 @@ func (q *Queries) ClaimEndpointDeliveries(ctx context.Context, arg ClaimEndpoint
 			&i.LeaseID,
 			&i.AttemptCount,
 			&i.Traceparent,
+			&i.Replay,
 			&i.DueAt,
 		); err != nil {
 			return nil, err
@@ -162,7 +164,7 @@ SET attempt_count = attempt_count + 1,
     lease_id = NULL,
     leased_until = NULL
 WHERE id = $3 AND lease_id = $4::uuid
-RETURNING attempt_count
+RETURNING attempt_count, replay
 `
 
 type FinishAttemptParams struct {
@@ -172,26 +174,31 @@ type FinishAttemptParams struct {
 	LeaseID       uuid.UUID
 }
 
+type FinishAttemptRow struct {
+	AttemptCount int32
+	Replay       int32
+}
+
 // Ends the lease @lease_id, counts its Attempt and moves the Delivery to
 // @state, due again at @next_attempt_at if that is given. Only the current
 // lease matches: a worker whose lease ran out and was claimed again gets no
 // row, so it can't record over the new holder. Returns the Attempt's number.
-func (q *Queries) FinishAttempt(ctx context.Context, arg FinishAttemptParams) (int32, error) {
+func (q *Queries) FinishAttempt(ctx context.Context, arg FinishAttemptParams) (FinishAttemptRow, error) {
 	row := q.db.QueryRow(ctx, finishAttempt,
 		arg.State,
 		arg.NextAttemptAt,
 		arg.ID,
 		arg.LeaseID,
 	)
-	var attempt_count int32
-	err := row.Scan(&attempt_count)
-	return attempt_count, err
+	var i FinishAttemptRow
+	err := row.Scan(&i.AttemptCount, &i.Replay)
+	return i, err
 }
 
 const getDelivery = `-- name: GetDelivery :one
 SELECT d.id, d.message_id, m.tenant_id, m.application_id, m.event_type, m.payload,
        d.endpoint_id, d.endpoint_url, d.signing_secrets, d.state, d.next_attempt_at,
-       coalesce(d.traceparent, '')::text AS traceparent
+       coalesce(d.traceparent, '')::text AS traceparent, d.replay
 FROM delivery.deliveries d
 JOIN delivery.messages m ON m.id = d.message_id
 WHERE d.id = $1
@@ -210,6 +217,7 @@ type GetDeliveryRow struct {
 	State          string
 	NextAttemptAt  time.Time
 	Traceparent    string
+	Replay         int32
 }
 
 func (q *Queries) GetDelivery(ctx context.Context, id uuid.UUID) (GetDeliveryRow, error) {
@@ -228,17 +236,19 @@ func (q *Queries) GetDelivery(ctx context.Context, id uuid.UUID) (GetDeliveryRow
 		&i.State,
 		&i.NextAttemptAt,
 		&i.Traceparent,
+		&i.Replay,
 	)
 	return i, err
 }
 
 const insertAttempt = `-- name: InsertAttempt :exec
-INSERT INTO delivery.attempts (delivery_id, number, started_at, status_code, latency_ms, response_body, error)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO delivery.attempts (delivery_id, replay, number, started_at, status_code, latency_ms, response_body, error)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertAttemptParams struct {
 	DeliveryID   uuid.UUID
+	Replay       int32
 	Number       int32
 	StartedAt    time.Time
 	StatusCode   pgtype.Int4
@@ -250,6 +260,7 @@ type InsertAttemptParams struct {
 func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) error {
 	_, err := q.db.Exec(ctx, insertAttempt,
 		arg.DeliveryID,
+		arg.Replay,
 		arg.Number,
 		arg.StartedAt,
 		arg.StatusCode,
@@ -261,13 +272,14 @@ func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) er
 }
 
 const listAttempts = `-- name: ListAttempts :many
-SELECT number, started_at, status_code, latency_ms, response_body, error
+SELECT replay, number, started_at, status_code, latency_ms, response_body, error
 FROM delivery.attempts
 WHERE delivery_id = $1
-ORDER BY number
+ORDER BY replay, number
 `
 
 type ListAttemptsRow struct {
+	Replay       int32
 	Number       int32
 	StartedAt    time.Time
 	StatusCode   pgtype.Int4
@@ -286,6 +298,7 @@ func (q *Queries) ListAttempts(ctx context.Context, deliveryID uuid.UUID) ([]Lis
 	for rows.Next() {
 		var i ListAttemptsRow
 		if err := rows.Scan(
+			&i.Replay,
 			&i.Number,
 			&i.StartedAt,
 			&i.StatusCode,
@@ -304,20 +317,22 @@ func (q *Queries) ListAttempts(ctx context.Context, deliveryID uuid.UUID) ([]Lis
 }
 
 const listAttemptsPage = `-- name: ListAttemptsPage :many
-SELECT number, started_at, status_code, latency_ms, response_body, error
+SELECT replay, number, started_at, status_code, latency_ms, response_body, error
 FROM delivery.attempts
-WHERE delivery_id = $1 AND number >= $2
-ORDER BY number
-LIMIT $3
+WHERE delivery_id = $1 AND (replay, number) >= ($2::integer, $3::integer)
+ORDER BY replay, number
+LIMIT $4
 `
 
 type ListAttemptsPageParams struct {
 	DeliveryID uuid.UUID
+	FromReplay int32
 	FromNumber int32
 	MaxResults int32
 }
 
 type ListAttemptsPageRow struct {
+	Replay       int32
 	Number       int32
 	StartedAt    time.Time
 	StatusCode   pgtype.Int4
@@ -327,9 +342,15 @@ type ListAttemptsPageRow struct {
 }
 
 // A page of the Delivery's Attempts, oldest first: those numbered
-// @from_number or more.
+// @from_replay and @from_number or more, in that order: by replay, then by
+// number.
 func (q *Queries) ListAttemptsPage(ctx context.Context, arg ListAttemptsPageParams) ([]ListAttemptsPageRow, error) {
-	rows, err := q.db.Query(ctx, listAttemptsPage, arg.DeliveryID, arg.FromNumber, arg.MaxResults)
+	rows, err := q.db.Query(ctx, listAttemptsPage,
+		arg.DeliveryID,
+		arg.FromReplay,
+		arg.FromNumber,
+		arg.MaxResults,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -338,6 +359,7 @@ func (q *Queries) ListAttemptsPage(ctx context.Context, arg ListAttemptsPagePara
 	for rows.Next() {
 		var i ListAttemptsPageRow
 		if err := rows.Scan(
+			&i.Replay,
 			&i.Number,
 			&i.StartedAt,
 			&i.StatusCode,
@@ -404,7 +426,7 @@ func (q *Queries) ListDueEndpoints(ctx context.Context, arg ListDueEndpointsPara
 const listMessageDeliveries = `-- name: ListMessageDeliveries :many
 SELECT d.id, d.message_id, m.tenant_id, m.application_id, m.event_type, m.payload,
        d.endpoint_id, d.endpoint_url, d.signing_secrets, d.state, d.next_attempt_at,
-       coalesce(d.traceparent, '')::text AS traceparent
+       coalesce(d.traceparent, '')::text AS traceparent, d.replay
 FROM delivery.deliveries d
 JOIN delivery.messages m ON m.id = d.message_id
 WHERE d.message_id = $1
@@ -424,6 +446,7 @@ type ListMessageDeliveriesRow struct {
 	State          string
 	NextAttemptAt  time.Time
 	Traceparent    string
+	Replay         int32
 }
 
 func (q *Queries) ListMessageDeliveries(ctx context.Context, messageID uuid.UUID) ([]ListMessageDeliveriesRow, error) {
@@ -448,6 +471,7 @@ func (q *Queries) ListMessageDeliveries(ctx context.Context, messageID uuid.UUID
 			&i.State,
 			&i.NextAttemptAt,
 			&i.Traceparent,
+			&i.Replay,
 		); err != nil {
 			return nil, err
 		}
@@ -537,6 +561,49 @@ func (q *Queries) ReleaseLease(ctx context.Context, arg ReleaseLeaseParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const replayDelivery = `-- name: ReplayDelivery :one
+UPDATE delivery.deliveries d
+SET state = 'pending',
+    replay = d.replay + 1,
+    attempt_count = 0,
+    next_attempt_at = $1::timestamptz,
+    lease_id = NULL,
+    leased_until = NULL,
+    signing_secrets = $2::bytea[],
+    traceparent = NULLIF($3::text, '')
+FROM delivery.messages m
+WHERE d.id = $4 AND m.id = d.message_id AND m.tenant_id = $5
+  AND d.state IN ('succeeded', 'failed')
+RETURNING d.replay
+`
+
+type ReplayDeliveryParams struct {
+	Now            time.Time
+	SigningSecrets [][]byte
+	Traceparent    string
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+}
+
+// Returns the Tenant's succeeded or failed Delivery to pending, on a fresh
+// retry schedule due at @now: the next replay, its Attempts counted from 1,
+// signed with @signing_secrets, the Endpoint's current ones, and continuing
+// the trace of @traceparent. Its earlier Attempts stay. Only a final Delivery
+// matches, so of calls at the same moment one gets the row and the others
+// none. Returns the number of the replay.
+func (q *Queries) ReplayDelivery(ctx context.Context, arg ReplayDeliveryParams) (int32, error) {
+	row := q.db.QueryRow(ctx, replayDelivery,
+		arg.Now,
+		arg.SigningSecrets,
+		arg.Traceparent,
+		arg.ID,
+		arg.TenantID,
+	)
+	var replay int32
+	err := row.Scan(&replay)
+	return replay, err
 }
 
 const tryLockEndpoint = `-- name: TryLockEndpoint :one

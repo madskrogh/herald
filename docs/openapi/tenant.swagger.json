@@ -11,7 +11,7 @@
     },
     {
       "name": "DeliveryService",
-      "description": "DeliveryService says what became of a Message at each of its Endpoints: a\nDelivery's state, and the Attempts made for it. Herald reads them from\nthe dispatchers, so a call fails with UNAVAILABLE (503 over REST) when\nnone answers."
+      "description": "DeliveryService says what became of a Message at each of its Endpoints: a\nDelivery's state, and the Attempts made for it. It also replays a Delivery.\nHerald reads and changes them at the dispatchers, so a call fails with\nUNAVAILABLE (503 over REST) when none answers."
     },
     {
       "name": "EndpointService",
@@ -327,6 +327,37 @@
             "name": "page_token",
             "in": "query",
             "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "DeliveryService"
+        ]
+      }
+    },
+    "/v1/deliveries/{delivery_id}/replay": {
+      "post": {
+        "summary": "ReplayDelivery sends a Delivery's Message to its Endpoint again, on a\nfresh retry schedule with the same webhook-id, signed with the\nEndpoint's current signing secrets. Only a Delivery that succeeded or\nfailed may be replayed: a pending one, and one whose Message is too\nclose to the end of its retention for a full retry schedule to finish,\nfail with FAILED_PRECONDITION (422 over REST). The Delivery goes back to\npending, and its earlier Attempts stay.",
+        "operationId": "DeliveryService_ReplayDelivery",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ReplayDeliveryResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
             "type": "string"
           }
         ],
@@ -774,6 +805,20 @@
         }
       },
       "description": "Message is a single notification for one Application: an Event type and a\npayload."
+    },
+    "v1ReplayDeliveryResponse": {
+      "type": "object",
+      "properties": {
+        "delivery": {
+          "$ref": "#/definitions/v1Delivery",
+          "description": "The Delivery, now pending."
+        },
+        "replay": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The number of the replay that started: 1 for the first replay of a\nDelivery. Its Attempts carry it as their replay."
+        }
+      }
     }
   },
   "securityDefinitions": {

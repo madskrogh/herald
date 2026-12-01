@@ -426,6 +426,105 @@ func (x *ListAttemptsResponse) GetNextPageToken() string {
 	return ""
 }
 
+type ReplayDeliveryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeliveryId    string                 `protobuf:"bytes,1,opt,name=delivery_id,json=deliveryId,proto3" json:"delivery_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReplayDeliveryRequest) Reset() {
+	*x = ReplayDeliveryRequest{}
+	mi := &file_herald_tenant_v1_delivery_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReplayDeliveryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReplayDeliveryRequest) ProtoMessage() {}
+
+func (x *ReplayDeliveryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_herald_tenant_v1_delivery_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReplayDeliveryRequest.ProtoReflect.Descriptor instead.
+func (*ReplayDeliveryRequest) Descriptor() ([]byte, []int) {
+	return file_herald_tenant_v1_delivery_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ReplayDeliveryRequest) GetDeliveryId() string {
+	if x != nil {
+		return x.DeliveryId
+	}
+	return ""
+}
+
+type ReplayDeliveryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The Delivery, now pending.
+	Delivery *Delivery `protobuf:"bytes,1,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	// The number of the replay that started: 1 for the first replay of a
+	// Delivery. Its Attempts carry it as their replay.
+	Replay        int32 `protobuf:"varint,2,opt,name=replay,proto3" json:"replay,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReplayDeliveryResponse) Reset() {
+	*x = ReplayDeliveryResponse{}
+	mi := &file_herald_tenant_v1_delivery_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReplayDeliveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReplayDeliveryResponse) ProtoMessage() {}
+
+func (x *ReplayDeliveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_herald_tenant_v1_delivery_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReplayDeliveryResponse.ProtoReflect.Descriptor instead.
+func (*ReplayDeliveryResponse) Descriptor() ([]byte, []int) {
+	return file_herald_tenant_v1_delivery_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ReplayDeliveryResponse) GetDelivery() *Delivery {
+	if x != nil {
+		return x.Delivery
+	}
+	return nil
+}
+
+func (x *ReplayDeliveryResponse) GetReplay() int32 {
+	if x != nil {
+		return x.Replay
+	}
+	return 0
+}
+
 var File_herald_tenant_v1_delivery_proto protoreflect.FileDescriptor
 
 const file_herald_tenant_v1_delivery_proto_rawDesc = "" +
@@ -468,10 +567,17 @@ const file_herald_tenant_v1_delivery_proto_rawDesc = "" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"u\n" +
 	"\x14ListAttemptsResponse\x125\n" +
 	"\battempts\x18\x01 \x03(\v2\x19.herald.tenant.v1.AttemptR\battempts\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xb4\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"8\n" +
+	"\x15ReplayDeliveryRequest\x12\x1f\n" +
+	"\vdelivery_id\x18\x01 \x01(\tR\n" +
+	"deliveryId\"h\n" +
+	"\x16ReplayDeliveryResponse\x126\n" +
+	"\bdelivery\x18\x01 \x01(\v2\x1a.herald.tenant.v1.DeliveryR\bdelivery\x12\x16\n" +
+	"\x06replay\x18\x02 \x01(\x05R\x06replay2\xc7\x03\n" +
 	"\x0fDeliveryService\x12\x91\x01\n" +
 	"\x0eListDeliveries\x12'.herald.tenant.v1.ListDeliveriesRequest\x1a(.herald.tenant.v1.ListDeliveriesResponse\",\x82\xd3\xe4\x93\x02&\x12$/v1/messages/{message_id}/deliveries\x12\x8c\x01\n" +
-	"\fListAttempts\x12%.herald.tenant.v1.ListAttemptsRequest\x1a&.herald.tenant.v1.ListAttemptsResponse\"-\x82\xd3\xe4\x93\x02'\x12%/v1/deliveries/{delivery_id}/attemptsB\xcb\x01\n" +
+	"\fListAttempts\x12%.herald.tenant.v1.ListAttemptsRequest\x1a&.herald.tenant.v1.ListAttemptsResponse\"-\x82\xd3\xe4\x93\x02'\x12%/v1/deliveries/{delivery_id}/attempts\x12\x90\x01\n" +
+	"\x0eReplayDelivery\x12'.herald.tenant.v1.ReplayDeliveryRequest\x1a(.herald.tenant.v1.ReplayDeliveryResponse\"+\x82\xd3\xe4\x93\x02%\"#/v1/deliveries/{delivery_id}/replayB\xcb\x01\n" +
 	"\x14com.herald.tenant.v1B\rDeliveryProtoP\x01ZBgithub.com/madskrogh/herald/internal/gen/herald/tenant/v1;tenantv1\xa2\x02\x03HTX\xaa\x02\x10Herald.Tenant.V1\xca\x02\x10Herald\\Tenant\\V1\xe2\x02\x1cHerald\\Tenant\\V1\\GPBMetadata\xea\x02\x12Herald::Tenant::V1b\x06proto3"
 
 var (
@@ -486,7 +592,7 @@ func file_herald_tenant_v1_delivery_proto_rawDescGZIP() []byte {
 	return file_herald_tenant_v1_delivery_proto_rawDescData
 }
 
-var file_herald_tenant_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_herald_tenant_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_herald_tenant_v1_delivery_proto_goTypes = []any{
 	(*Delivery)(nil),               // 0: herald.tenant.v1.Delivery
 	(*Attempt)(nil),                // 1: herald.tenant.v1.Attempt
@@ -494,21 +600,26 @@ var file_herald_tenant_v1_delivery_proto_goTypes = []any{
 	(*ListDeliveriesResponse)(nil), // 3: herald.tenant.v1.ListDeliveriesResponse
 	(*ListAttemptsRequest)(nil),    // 4: herald.tenant.v1.ListAttemptsRequest
 	(*ListAttemptsResponse)(nil),   // 5: herald.tenant.v1.ListAttemptsResponse
-	(*timestamppb.Timestamp)(nil),  // 6: google.protobuf.Timestamp
+	(*ReplayDeliveryRequest)(nil),  // 6: herald.tenant.v1.ReplayDeliveryRequest
+	(*ReplayDeliveryResponse)(nil), // 7: herald.tenant.v1.ReplayDeliveryResponse
+	(*timestamppb.Timestamp)(nil),  // 8: google.protobuf.Timestamp
 }
 var file_herald_tenant_v1_delivery_proto_depIdxs = []int32{
-	6, // 0: herald.tenant.v1.Attempt.started_at:type_name -> google.protobuf.Timestamp
+	8, // 0: herald.tenant.v1.Attempt.started_at:type_name -> google.protobuf.Timestamp
 	0, // 1: herald.tenant.v1.ListDeliveriesResponse.deliveries:type_name -> herald.tenant.v1.Delivery
 	1, // 2: herald.tenant.v1.ListAttemptsResponse.attempts:type_name -> herald.tenant.v1.Attempt
-	2, // 3: herald.tenant.v1.DeliveryService.ListDeliveries:input_type -> herald.tenant.v1.ListDeliveriesRequest
-	4, // 4: herald.tenant.v1.DeliveryService.ListAttempts:input_type -> herald.tenant.v1.ListAttemptsRequest
-	3, // 5: herald.tenant.v1.DeliveryService.ListDeliveries:output_type -> herald.tenant.v1.ListDeliveriesResponse
-	5, // 6: herald.tenant.v1.DeliveryService.ListAttempts:output_type -> herald.tenant.v1.ListAttemptsResponse
-	5, // [5:7] is the sub-list for method output_type
-	3, // [3:5] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	0, // 3: herald.tenant.v1.ReplayDeliveryResponse.delivery:type_name -> herald.tenant.v1.Delivery
+	2, // 4: herald.tenant.v1.DeliveryService.ListDeliveries:input_type -> herald.tenant.v1.ListDeliveriesRequest
+	4, // 5: herald.tenant.v1.DeliveryService.ListAttempts:input_type -> herald.tenant.v1.ListAttemptsRequest
+	6, // 6: herald.tenant.v1.DeliveryService.ReplayDelivery:input_type -> herald.tenant.v1.ReplayDeliveryRequest
+	3, // 7: herald.tenant.v1.DeliveryService.ListDeliveries:output_type -> herald.tenant.v1.ListDeliveriesResponse
+	5, // 8: herald.tenant.v1.DeliveryService.ListAttempts:output_type -> herald.tenant.v1.ListAttemptsResponse
+	7, // 9: herald.tenant.v1.DeliveryService.ReplayDelivery:output_type -> herald.tenant.v1.ReplayDeliveryResponse
+	7, // [7:10] is the sub-list for method output_type
+	4, // [4:7] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_herald_tenant_v1_delivery_proto_init() }
@@ -522,7 +633,7 @@ func file_herald_tenant_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_herald_tenant_v1_delivery_proto_rawDesc), len(file_herald_tenant_v1_delivery_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

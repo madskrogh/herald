@@ -295,6 +295,48 @@ func (q *Queries) GetApplication(ctx context.Context, arg GetApplicationParams) 
 	return i, err
 }
 
+const getDeliveryForReplay = `-- name: GetDeliveryForReplay :one
+SELECT d.id, d.message_id, d.endpoint_id, m.created_at AS message_created_at,
+       coalesce(m.traceparent, '')::text AS message_traceparent,
+       (SELECT array_agg(s.ciphertext ORDER BY s.id)
+        FROM ingest.signing_secrets s
+        WHERE s.endpoint_id = d.endpoint_id)::bytea[] AS signing_secrets
+FROM ingest.deliveries d
+JOIN ingest.messages m ON m.id = d.message_id
+WHERE d.id = $1 AND m.tenant_id = $2
+`
+
+type GetDeliveryForReplayParams struct {
+	ID       uuid.UUID
+	TenantID uuid.UUID
+}
+
+type GetDeliveryForReplayRow struct {
+	ID                 uuid.UUID
+	MessageID          uuid.UUID
+	EndpointID         uuid.UUID
+	MessageCreatedAt   time.Time
+	MessageTraceparent string
+	SigningSecrets     [][]byte
+}
+
+// The Tenant's Delivery with what a replay needs: when its Message was
+// accepted, the trace context it was accepted under, and its Endpoint's
+// signing secrets, oldest first. Every Delivery has at least one.
+func (q *Queries) GetDeliveryForReplay(ctx context.Context, arg GetDeliveryForReplayParams) (GetDeliveryForReplayRow, error) {
+	row := q.db.QueryRow(ctx, getDeliveryForReplay, arg.ID, arg.TenantID)
+	var i GetDeliveryForReplayRow
+	err := row.Scan(
+		&i.ID,
+		&i.MessageID,
+		&i.EndpointID,
+		&i.MessageCreatedAt,
+		&i.MessageTraceparent,
+		&i.SigningSecrets,
+	)
+	return i, err
+}
+
 const getEndpoint = `-- name: GetEndpoint :one
 SELECT e.id, e.application_id, e.url, e.filter, e.created_at
 FROM ingest.endpoints e

@@ -275,6 +275,7 @@ func (w *Workers) attempt(ctx context.Context, lease Lease) {
 			telemetry.EndpointID.String(d.Endpoint.ID.String()),
 			telemetry.MessageID.String(d.MessageID.String()),
 			telemetry.DeliveryID.String(d.ID.String()),
+			telemetry.Replay.Int(d.Replay),
 			telemetry.AttemptNumber.Int(number),
 			telemetry.LatenessMs.Int64(lateness.Milliseconds()),
 		),

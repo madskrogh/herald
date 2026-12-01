@@ -196,3 +196,16 @@ SELECT id, coalesce(idempotency_key, '')::text AS idempotency_key,
 FROM ingest.messages
 WHERE tenant_id = @tenant_id
 ORDER BY id;
+
+-- name: GetDeliveryForReplay :one
+-- The Tenant's Delivery with what a replay needs: when its Message was
+-- accepted, the trace context it was accepted under, and its Endpoint's
+-- signing secrets, oldest first. Every Delivery has at least one.
+SELECT d.id, d.message_id, d.endpoint_id, m.created_at AS message_created_at,
+       coalesce(m.traceparent, '')::text AS message_traceparent,
+       (SELECT array_agg(s.ciphertext ORDER BY s.id)
+        FROM ingest.signing_secrets s
+        WHERE s.endpoint_id = d.endpoint_id)::bytea[] AS signing_secrets
+FROM ingest.deliveries d
+JOIN ingest.messages m ON m.id = d.message_id
+WHERE d.id = @id AND m.tenant_id = @tenant_id;

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/nats-io/nats.go"
@@ -229,5 +230,51 @@ func TestReaderContinuesTheCallsTrace(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, spans); diff != "" {
 		t.Errorf("read spans (-want +got):\n%s", diff)
+	}
+}
+
+// TestReaderListsAttemptsByReplayThenNumber has a Delivery succeed, be
+// replayed and fail once, and reads its Attempts from each position.
+func TestReaderListsAttemptsByReplayThenNumber(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	in := newTestIntake(t.Context(), t)
+	in.send(t, testBatch())
+	lease := leaseOf(t, claim(t, in.store, now, 10), deliveryID1)
+	if err := in.store.Record(t.Context(), lease, delivery.Attempt{StartedAt: now, StatusCode: 200}, delivery.Succeeded()); err != nil {
+		t.Fatalf("Record 1: %v", err)
+	}
+	later := now.Add(time.Hour)
+	if _, err := in.store.Replay(t.Context(), uuid.MustParse(tenantID), uuid.MustParse(deliveryID1), [][]byte{[]byte("ciphertext")}, "", later); err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	lease = leaseOf(t, claim(t, in.store, later, 10), deliveryID1)
+	if err := in.store.Record(t.Context(), lease, delivery.Attempt{StartedAt: later, StatusCode: 500}, delivery.RetryAt(later.Add(time.Minute))); err != nil {
+		t.Fatalf("Record 2: %v", err)
+	}
+	r := newTestReader(t, in)
+
+	a01 := &readv1.Attempt{Replay: 0, Number: 1, StartedAt: timestamppb.New(now), StatusCode: 200, ResponseBody: []byte{}}
+	a11 := &readv1.Attempt{Replay: 1, Number: 1, StartedAt: timestamppb.New(later), StatusCode: 500, ResponseBody: []byte{}}
+	tests := []struct {
+		name                   string
+		fromReplay, fromNumber int32
+		want                   []*readv1.Attempt
+	}{
+		{"from the start", 0, 0, []*readv1.Attempt{a01, a11}},
+		{"from the replay", 1, 0, []*readv1.Attempt{a11}},
+		{"after the first Attempt of the original schedule", 0, 2, []*readv1.Attempt{a11}},
+		{"after the replay's first", 1, 2, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := r.attempts(t, &readv1.ListAttemptsRequest{TenantId: tenantID, DeliveryId: deliveryID1, FromReplay: tt.fromReplay, FromNumber: tt.fromNumber, Limit: 10})
+			if diff := cmp.Diff(&readv1.ListAttemptsReply{Read: true, Attempts: tt.want}, got, cmpProto); diff != "" {
+				t.Errorf("reply (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

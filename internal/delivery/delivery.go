@@ -41,6 +41,10 @@ const tracerName = "github.com/madskrogh/herald/internal/delivery"
 // ErrNotFound is returned when a Delivery doesn't exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrNotReplayable is returned when a Delivery is pending, so it can't be
+// replayed.
+var ErrNotReplayable = errors.New("not replayable")
+
 // State is where a Delivery is in its life: pending until an Attempt
 // succeeds or the retry schedule runs out.
 type State string
@@ -78,6 +82,9 @@ type Delivery struct {
 	// runs, joins the Message's trace. Empty for a Delivery stored before
 	// Deliveries kept their trace context.
 	TraceParent string
+	// Replay is the replay the Delivery is on: 0 for its original schedule.
+	// Its Attempts are numbered from 1 within it.
+	Replay int
 }
 
 // Endpoint is a Delivery's copy of its Endpoint's details, taken when the
@@ -151,6 +158,36 @@ func (s *Store) Delivery(ctx context.Context, id uuid.UUID) (Delivery, error) {
 	return deliveryFromRow(row), nil
 }
 
+// Replay returns the Tenant's succeeded or failed Delivery to pending, on a
+// fresh retry schedule due at now, and returns the number of the replay. Its
+// Attempts are signed with signingSecrets, the Endpoint's current ones,
+// encrypted as a Delivery's are, and continue the trace of traceParent. Its
+// earlier Attempts stay.
+//
+// It returns an error wrapping ErrNotFound for a Delivery that doesn't exist
+// or isn't the Tenant's, and one wrapping ErrNotReplayable for a pending one.
+// Of calls at the same moment for one Delivery, one replays it and the others
+// find it pending.
+func (s *Store) Replay(ctx context.Context, tenantID, deliveryID uuid.UUID, signingSecrets [][]byte, traceParent string, now time.Time) (int, error) {
+	replay, err := s.q.ReplayDelivery(ctx, deliverydb.ReplayDeliveryParams{
+		Now: now, SigningSecrets: signingSecrets, Traceparent: traceParent, ID: deliveryID, TenantID: tenantID,
+	})
+	if err == nil {
+		return int(replay), nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("replay delivery %s: %w", deliveryID, err)
+	}
+	found, err := s.q.DeliveryOfTenant(ctx, deliverydb.DeliveryOfTenantParams{DeliveryID: deliveryID, TenantID: tenantID})
+	if err != nil {
+		return 0, fmt.Errorf("find delivery %s: %w", deliveryID, err)
+	}
+	if !found {
+		return 0, fmt.Errorf("replay delivery %s: %w", deliveryID, ErrNotFound)
+	}
+	return 0, fmt.Errorf("replay delivery %s: %w", deliveryID, ErrNotReplayable)
+}
+
 // applicationIDAttr returns id as a span attribute: empty when it is zero,
 // for a Message handed off before Batches carried its Application.
 func applicationIDAttr(id uuid.UUID) string {
@@ -179,5 +216,6 @@ func deliveryFromRow(row deliverydb.GetDeliveryRow) Delivery {
 		State:         State(row.State),
 		NextAttemptAt: row.NextAttemptAt,
 		TraceParent:   row.Traceparent,
+		Replay:        int(row.Replay),
 	}
 }

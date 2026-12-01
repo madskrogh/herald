@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
@@ -26,6 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/madskrogh/herald/internal/deliveryread"
+	"github.com/madskrogh/herald/internal/deliveryreplay"
 	tenantv1 "github.com/madskrogh/herald/internal/gen/herald/tenant/v1"
 	"github.com/madskrogh/herald/internal/ingest"
 	"github.com/madskrogh/herald/internal/ingest/ingesttest"
@@ -60,6 +63,9 @@ type api struct {
 	nc             *nats.Conn
 	handoffSubject string
 	readSubjects   deliveryread.Subjects
+	replaySubject  string
+	// clockOffset is added to the API's clock, so a test can make time pass.
+	clockOffset atomic.Int64
 }
 
 // newAPI starts a Tenant API for t. Everything it starts stops when t
@@ -75,9 +81,13 @@ func newAPI(t *testing.T) *api {
 	spans := telemetrytest.NewRecorder(t)
 	nc := natstest.Connect(t)
 	readSubjects := deliveryread.Subjects{Deliveries: natstest.Subject(t), Attempts: natstest.Subject(t)}
+	replaySubject := natstest.Subject(t)
+	a := &api{}
 	srv := tenantapi.NewGRPCServer(store, kr, tenantapi.Config{
 		TracerProvider: spans.Provider,
 		Deliveries:     deliveryread.NewClient(nc, readSubjects),
+		Replayer:       deliveryreplay.NewClient(nc, replaySubject),
+		Now:            func() time.Time { return time.Now().Add(time.Duration(a.clockOffset.Load())) },
 	}, slog.New(slog.DiscardHandler))
 	var lc net.ListenConfig
 	lis, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -100,10 +110,9 @@ func newAPI(t *testing.T) *api {
 	rest := httptest.NewServer(gateway)
 	t.Cleanup(rest.Close)
 
-	return &api{
-		store: store, pool: pool, keyring: kr, conn: conn, restURL: rest.URL, spans: spans,
-		nc: nc, handoffSubject: natstest.Subject(t), readSubjects: readSubjects,
-	}
+	a.store, a.pool, a.keyring, a.conn, a.restURL, a.spans = store, pool, kr, conn, rest.URL, spans
+	a.nc, a.handoffSubject, a.readSubjects, a.replaySubject = nc, natstest.Subject(t), readSubjects, replaySubject
+	return a
 }
 
 // newTenant creates a Tenant and returns an API key for it.

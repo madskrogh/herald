@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+// Package herald.replay.v1 is the contract between herald-api and
+// herald-dispatcher for replaying a Delivery (ADR 0002). herald-api asks the
+// Tenant API's replay call of the dispatchers as a NATS request to their
+// queue group, and a dispatcher changes the Delivery in the delivery schema,
+// which only the dispatchers write.
+//
+// The package is internal: it is never exposed through the Tenant API.
+// herald-api and herald-dispatcher versions run side by side during a
+// rollout, so every change must stay wire-compatible, which buf breaking
+// checks on every PR.
+//
+// IDs are UUIDs in their canonical text form: lowercase hex with hyphens, as
+// in 0190a5e4-7b2c-7d3e-9f40-1a2b3c4d5e6f.
+package herald.replay.v1;
+
+// ReplayDeliveryRequest asks a dispatcher to replay one Delivery. The request
+// carries the traceparent of the Tenant API call in its NATS headers, so the
+// dispatcher's span is a child of the call's.
+message ReplayDeliveryRequest {
+  // The Tenant that asks. A dispatcher answers as for a Delivery that doesn't
+  // exist when the Delivery's Message isn't this Tenant's.
+  string tenant_id = 1;
+  string delivery_id = 2;
+  // The Endpoint's current signing secrets, each encrypted with the keyring
+  // with the Endpoint's ID in canonical text form as associated data, oldest
+  // first. They replace the secrets the Delivery was stored with. At least
+  // one.
+  repeated bytes signing_secrets = 3;
+  // The traceparent of the span that accepted the Delivery's Message, which
+  // the dispatcher's span links to. Empty for a Message stored without trace
+  // context.
+  string message_traceparent = 4;
+}
+
+// ReplayDeliveryReply is a dispatcher's answer to a ReplayDeliveryRequest.
+//
+// herald-api treats the Delivery as replayed only when replayed is true, and
+// as one that isn't only when not_found or not_replayable is. Any other
+// reply, including an empty one or one from a newer dispatcher that it can't
+// fully read, means the dispatcher couldn't say.
+message ReplayDeliveryReply {
+  // True once the Delivery is back to pending, on a retry schedule of its
+  // own: replay holds its number.
+  bool replayed = 1;
+  // The number of the replay that started, from 1.
+  int32 replay = 2;
+  // True when the Delivery doesn't exist, or its Message isn't the Tenant's.
+  bool not_found = 3;
+  // True when the Delivery is pending, so it was left as it was.
+  bool not_replayable = 4;
+  // Why the Delivery wasn't replayed, for herald-api's logs. Empty
+  // otherwise.
+  string error = 5;
+}

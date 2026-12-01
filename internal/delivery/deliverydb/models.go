@@ -19,6 +19,7 @@ type DeliveryAttempt struct {
 	LatencyMs    int32
 	ResponseBody []byte
 	Error        pgtype.Text
+	Replay       int32
 }
 
 type DeliveryDelivery struct {
@@ -34,6 +35,7 @@ type DeliveryDelivery struct {
 	LeasedUntil    pgtype.Timestamptz
 	AttemptCount   int32
 	Traceparent    pgtype.Text
+	Replay         int32
 }
 
 type DeliveryMessage struct {

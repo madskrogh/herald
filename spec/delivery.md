@@ -155,9 +155,9 @@ Why: most Endpoints are up, and a Tenant expects its Message to reach them promp
 
 ### R-11 · implemented
 
-When Attempt n of a Delivery fails and n is less than `max-attempts`, Herald MUST make Attempt n+1 once a delay has passed since Attempt n ended. That delay MUST be the n-th of `retry-delays`, varied by at most `retry-jitter` either way.
+When Attempt n of a Delivery's retry schedule fails and n is less than `max-attempts`, Herald MUST make Attempt n+1 of that schedule once a delay has passed since Attempt n ended. That delay MUST be the n-th of `retry-delays`, varied by at most `retry-jitter` either way.
 
-Why: a failed Attempt may succeed once the Endpoint recovers, so Herald retries on a schedule rather than at once or never ([ADR 0001](../docs/adr/0001-at-least-once-delivery.md)). `retry-delays` and `retry-jitter` give the reasons for their values.
+Why: a failed Attempt may succeed once the Endpoint recovers, so Herald retries on a schedule rather than at once or never ([ADR 0001](../docs/adr/0001-at-least-once-delivery.md)). `retry-delays` and `retry-jitter` give the reasons for their values. A Delivery's original schedule and each replay's ([R-14](#r-14--implemented)) count their Attempts from 1.
 
 | Failed Attempt | Next Attempt | Delay | Shortest | Longest |
 |---|---|---|---|---|
@@ -171,21 +171,22 @@ Why: a failed Attempt may succeed once the Endpoint recovers, so Herald retries 
 
 ### R-12 · implemented
 
-When Attempt `max-attempts` of a Delivery fails, Herald MUST set the Delivery's state to `failed`, and MUST NOT make another Attempt for it.
+When Attempt `max-attempts` of a Delivery's retry schedule fails, Herald MUST set the Delivery's state to `failed`, and MUST NOT make another Attempt for it until it is replayed.
 
-Why: once the retry schedule has run out, the Endpoint is unlikely to recover on its own, and the Tenant needs a final answer.
+Why: once the retry schedule has run out, the Endpoint is unlikely to recover on its own, and the Tenant needs a final answer. `max-attempts` counts within one schedule, the original or a replay's, so a replay gets as many Attempts as the first delivery did ([R-14](#r-14--implemented)).
 
 | Responses | Attempts made | State |
 |---|---|---|
 | `500` eight times | 8 | `failed` |
 | `500` seven times, then `200` | 8 | `succeeded` |
 | connection refused eight times | 8 | `failed` |
+| `500` eight times, a replay, then `500` eight times | 16 | `failed` |
 
 ### R-13 · implemented
 
-A Delivery's state MUST be `pending` from when it is stored until it becomes `succeeded` or `failed`, and MUST NOT change after that.
+A Delivery's state MUST be `pending` from when it is stored until it becomes `succeeded` or `failed`, and MUST NOT change after that, except by a replay ([R-14](#r-14--implemented)): the one way a final state changes.
 
-Why: a Tenant (through the Delivery API, [R-126](tenant-api.md#r-126--implemented)) and an operator read one of three states, and a final state is final.
+Why: a Tenant (through the Delivery API, [R-126](tenant-api.md#r-126--implemented)) and an operator read one of three states, and a final state is final unless the Tenant asks for the Message to be sent again.
 
 | After | State |
 |---|---|
@@ -193,22 +194,35 @@ Why: a Tenant (through the Delivery API, [R-126](tenant-api.md#r-126--implemente
 | Attempt 1 fails | `pending` |
 | an Attempt succeeds | `succeeded` |
 | Attempt 8 fails | `failed` |
+| a replay of a `failed` or `succeeded` Delivery | `pending` |
 
-### R-14 · planned
+### R-14 · implemented
 
-Unlike R-13, when a Tenant replays a Delivery, whether it succeeded or failed, Herald MUST start a fresh retry schedule for it, with the same `webhook-id`.
+Unlike R-13, when a Tenant replays a Delivery, whether it succeeded or failed, Herald MUST return the same Delivery to `pending`, keep its earlier Attempts, and start a fresh retry schedule for it, with the same `webhook-id`. The Attempts of the schedule MUST carry the number of the replay, counted from 1 for the first replay and 0 for the original schedule, and their own `number`, counted from 1 within it.
 
-Why: a Tenant can send a Message to an Endpoint again once the Endpoint is fixed, or when it lost one. The same `webhook-id` lets the Endpoint drop it if it already has it ([ADR 0001](../docs/adr/0001-at-least-once-delivery.md)).
+Why: a Tenant can send a Message to an Endpoint again once the Endpoint is fixed, or when it lost one. The same `webhook-id` lets the Endpoint drop it if it already has it ([ADR 0001](../docs/adr/0001-at-least-once-delivery.md)). The Attempts are grouped by replay, not numbered on from the last one (decided in #170): it keeps R-11 and R-12 as they are, `max-attempts` counting within a schedule, and shows a Tenant which replay each Attempt belongs to.
 
-### R-15 · planned
+| History of the Delivery | Attempts recorded, as `replay` and `number` | State |
+|---|---|---|
+| `500` eight times | 0/1 to 0/8 | `failed` |
+| the same, replayed, then `200` | 0/1 to 0/8, then 1/1 | `succeeded` |
+| the same, replayed twice, each `500` eight times | 0/1 to 0/8, 1/1 to 1/8, 2/1 to 2/8 | `failed` |
+| `200`, replayed, then `200` | 0/1, then 1/1 | `succeeded` |
+
+### R-15 · implemented
 
 When a Delivery is replayed, Herald MUST sign its Attempts with the Endpoint's current signing secrets, not those the Delivery was first signed with.
 
 Why: a replay may come after a rotation has expired the secrets the Delivery was stored with ([ADR 0003](../docs/adr/0003-standard-webhooks-signing.md)).
 
+| Secrets the Delivery was stored with | Endpoint's current secrets | An Attempt of the replay verifies with |
+|---|---|---|
+| `A` | `A` | `A` |
+| `A`, expired by a rotation | `B` | `B` only |
+
 ### R-16 · implemented
 
-Herald MUST keep every Attempt it records for a Delivery, with its number (counted from 1), its status code (`0` when there was no response), its latency, the start of the response body, up to `response-body-kept`, and, when there was no response, the error that prevented one.
+Herald MUST keep every Attempt it records for a Delivery, with its replay (`0` for the original schedule) and its number (counted from 1 within its replay), its status code (`0` when there was no response), its latency, the start of the response body, up to `response-body-kept`, and, when there was no response, the error that prevented one.
 
 Why: the Attempt history is how a Tenant (through the Delivery API, [R-127](tenant-api.md#r-127--implemented)) and a developer find out why a Delivery failed. With a response, its status and body say why; without one, only the error does.
 
