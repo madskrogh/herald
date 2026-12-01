@@ -112,7 +112,7 @@ type Attempt struct {
 	// or the error.
 	LatencyMs int64 `protobuf:"varint,5,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
 	// The start of the response body: at most 4 KiB of what the Endpoint
-	// sent, as text. Bytes that aren't valid UTF-8 are replaced by U+FFFD, so
+	// sent, as text. Each run of bytes that aren't valid UTF-8 is replaced by one U+FFFD, so
 	// a binary body, or text cut in the middle of a character, comes back
 	// altered.
 	ResponseBody string `protobuf:"bytes,6,opt,name=response_body,json=responseBody,proto3" json:"response_body,omitempty"`

@@ -541,7 +541,7 @@
         },
         "response_body": {
           "type": "string",
-          "description": "The start of the response body: at most 4 KiB of what the Endpoint\nsent, as text. Bytes that aren't valid UTF-8 are replaced by U+FFFD, so\na binary body, or text cut in the middle of a character, comes back\naltered."
+          "description": "The start of the response body: at most 4 KiB of what the Endpoint\nsent, as text. Each run of bytes that aren't valid UTF-8 is replaced by one U+FFFD, so\na binary body, or text cut in the middle of a character, comes back\naltered."
         },
         "error": {
           "type": "string",
