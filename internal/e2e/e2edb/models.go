@@ -8,17 +8,6 @@ import (
 	"uuid"
 )
 
-type DeliveryAttempt struct {
-	DeliveryID uuid.UUID
-}
-
-type DeliveryDelivery struct {
-	ID         uuid.UUID
-	MessageID  uuid.UUID
-	EndpointID uuid.UUID
-	State      string
-}
-
 type IngestApiKey struct {
 	TenantID uuid.UUID
 	KeyHash  []byte
