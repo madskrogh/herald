@@ -13,7 +13,8 @@ import (
 )
 
 // finalRun returns edgeRun with a third Message, m003, sent again with
-// m001's Idempotency-Key, and the final state that run leaves in Postgres.
+// m001's Idempotency-Key, and the final state that run leaves: its
+// Messages as the Tenant API lists them, and its Deliveries in Postgres.
 func finalRun() (scenario.Observations, scenario.FinalState) {
 	obs := edgeRun()
 	m1 := &obs.Scenario.Phases[0].Messages[0]
@@ -23,9 +24,9 @@ func finalRun() (scenario.Observations, scenario.FinalState) {
 	obs.Scenario.Phases[0].Messages = append(obs.Scenario.Phases[0].Messages, m3)
 	obs.Sent["m003"] = scenario.Sent{ID: edgeM1}
 	state := scenario.FinalState{
-		Messages: []e2e.MessageStatus{
-			{ID: edgeM1, HandedOff: true},
-			{ID: edgeM2, HandedOff: true},
+		Messages: []scenario.MessageStatus{
+			{ID: edgeM1, Status: "handed_off"},
+			{ID: edgeM2, Status: "handed_off"},
 		},
 		Deliveries: obs.Deliveries,
 	}
@@ -82,22 +83,43 @@ func TestCheckFinalStateNamesWhatBroke(t *testing.T) {
 		{
 			name: "a Message left in the Outbox",
 			breakIt: func(_ *scenario.Observations, state *scenario.FinalState) {
-				state.Messages[1].HandedOff = false
+				state.Messages[1].Status = "outbox"
 			},
 			want: []violation{{"outbox", "m002"}},
 		},
 		{
 			name: "a Message parked",
 			breakIt: func(_ *scenario.Observations, state *scenario.FinalState) {
-				state.Messages[1].HandedOff, state.Messages[1].Parked = false, true
+				state.Messages[1].Status = "parked"
 			},
 			want: []violation{{"outbox", "m002"}},
+		},
+		{
+			name: "a Message with a status R-121 doesn't name",
+			breakIt: func(_ *scenario.Observations, state *scenario.FinalState) {
+				state.Messages[1].Status = "delivered"
+			},
+			want: []violation{{"outbox", "m002"}},
+		},
+		{
+			name: "a Message sent that the Tenant API doesn't list",
+			breakIt: func(_ *scenario.Observations, state *scenario.FinalState) {
+				state.Messages = state.Messages[:1]
+			},
+			want: []violation{{"outbox", "m002"}},
+		},
+		{
+			name: "a Message the Tenant API lists twice",
+			breakIt: func(_ *scenario.Observations, state *scenario.FinalState) {
+				state.Messages = append(state.Messages, state.Messages[1])
+			},
+			want: []violation{{"duplicates", "m002"}},
 		},
 		{
 			name: "a repeated Idempotency-Key that created a second Message",
 			breakIt: func(obs *scenario.Observations, state *scenario.FinalState) {
 				obs.Sent["m003"] = scenario.Sent{ID: extra}
-				state.Messages = append(state.Messages, e2e.MessageStatus{ID: extra, HandedOff: true})
+				state.Messages = append(state.Messages, scenario.MessageStatus{ID: extra, Status: "handed_off"})
 			},
 			want: []violation{{"duplicates", "m003"}},
 		},
@@ -132,7 +154,7 @@ func TestCheckFinalStateNamesWhatBroke(t *testing.T) {
 }
 
 // TestCheckFinalStateFailsOnNothingToCheck checks that every rule fails on
-// a run that left nothing in Postgres, rather than passing on nothing.
+// a run that left nothing to read, rather than passing on nothing.
 func TestCheckFinalStateFailsOnNothingToCheck(t *testing.T) {
 	t.Parallel()
 	obs, _ := finalRun()
@@ -142,7 +164,7 @@ func TestCheckFinalStateFailsOnNothingToCheck(t *testing.T) {
 	}
 	for _, rule := range []string{"final state", "outbox", "duplicates"} {
 		if !got[rule] {
-			t.Errorf("no violation of %q on a run that left nothing in Postgres", rule)
+			t.Errorf("no violation of %q on a run that left nothing to read", rule)
 		}
 	}
 }
