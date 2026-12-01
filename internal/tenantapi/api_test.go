@@ -113,8 +113,10 @@ type call struct {
 	// idempotencyKey is sent as the Idempotency-Key HTTP header or the
 	// "idempotency-key" metadata; empty for none.
 	idempotencyKey string
-	// traceparent is sent as the traceparent HTTP header or metadata, as a
-	// Tenant that traces its own calls would send it; empty for none.
+	// traceparent is sent as the "traceparent" metadata, or over REST as both
+	// the Traceparent header a Tenant that traces its calls would send and
+	// the Grpc-Metadata-Traceparent header, which the gateway forwards as
+	// that metadata; empty for none.
 	traceparent string
 }
 
@@ -313,6 +315,7 @@ func doREST(t *testing.T, a *api, authorization string, c call) (codes.Code, []b
 	}
 	if c.traceparent != "" {
 		req.Header.Set("Traceparent", c.traceparent)
+		req.Header.Set("Grpc-Metadata-Traceparent", c.traceparent)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

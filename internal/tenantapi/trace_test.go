@@ -123,7 +123,10 @@ func TestEveryTenantAPICallHasASpan(t *testing.T) {
 
 // TestCallIgnoresTheTenantsTraceContext checks R-83's vector: whatever trace
 // context a Tenant sends with a call, the call's span starts a new trace, and
-// is exported even when the Tenant's context says not to sample.
+// is exported even when the Tenant's context says not to sample. The test
+// recorder samples as the services' provider does, by the parent's decision
+// when there is a parent, so a span that took the unsampled parent would not
+// be recorded.
 func TestCallIgnoresTheTenantsTraceContext(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -153,14 +156,14 @@ func TestCallIgnoresTheTenantsTraceContext(t *testing.T) {
 				if len(calls) != 1 {
 					t.Fatalf("got %d exported CreateApplication spans, want 1", len(calls))
 				}
-				call := calls[0]
-				if call.Parent.IsValid() {
-					t.Errorf("call's span has parent %v, want none", call.Parent)
+				span := calls[0]
+				if span.Parent.IsValid() {
+					t.Errorf("call's span has parent %v, want none", span.Parent)
 				}
-				if got := call.Context.TraceID().String(); got == tenantTrace {
-					t.Errorf("call's span is in the Tenant's trace %s, want a new trace", got)
+				if got := span.Context.TraceID(); !got.IsValid() || got.String() == tenantTrace {
+					t.Errorf("call's span has trace ID %s, want a new trace", got)
 				}
-				if !call.Context.IsSampled() {
+				if !span.Context.IsSampled() {
 					t.Errorf("call's span is not sampled, want it exported")
 				}
 			})
