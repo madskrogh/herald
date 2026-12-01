@@ -64,6 +64,8 @@ func finalState(ctx context.Context, obs Observations) (FinalState, error) {
 			continue
 		}
 		read[m.ID] = true
+		// No phase is running, so a 503 here is a dispatcher still coming
+		// back from a restart: asked again, as in the phases.
 		deliveries, err := retryUnavailable(ctx, func() ([]e2e.Delivery, error) {
 			return obs.Tenant.ListDeliveries(ctx, m.ID)
 		})
