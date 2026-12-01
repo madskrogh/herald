@@ -29,17 +29,14 @@ A change in the behaviour comparison ([docs/testing.md](../testing.md)) that no 
 
 ### Postgres columns
 
-These are what the scenario writes for setup and reads for final state. This table is the column list's first statement; once the column list is a data file, that file is its home.
+These are what the scenario writes for setup. This table is the column list's first statement; once the column list is a data file, that file is its home.
 
 | Table | Columns | What must hold |
 |---|---|---|
 | `ingest.tenants` | `id`, `name` | Creating a row with a name creates a Tenant. |
 | `ingest.api_keys` | `tenant_id`, `key_hash` | `key_hash` is the SHA-256 of a key that the Tenant API then accepts for that Tenant. |
-| `ingest.messages` | `id`, `tenant_id`, `idempotency_key`, `handed_off_at`, `parked_at` | `id` is the Message ID the Tenant API returned, and `tenant_id` is its Tenant's `id`. The two timestamps are read only as set or not set. |
-| `delivery.deliveries` | `id`, `message_id`, `endpoint_id`, `state` | `message_id` is the Message ID the Tenant API returned, and `endpoint_id` is the Endpoint ID. `state` is `pending`, `succeeded` or `failed`. |
-| `delivery.attempts` | `delivery_id`, `number` | One row per recorded Attempt, numbered from 1. |
 
-Nothing else in either schema is in the spec: not indexes, not the other columns. Behaviour that rests on an index, such as the Idempotency-Key, is specified and tested through the Tenant API. Once the Delivery API (M3) returns Attempt history, `delivery.attempts` leaves the spec.
+Nothing else in either schema is in the spec: not indexes, not the other columns. Behaviour that rests on an index, such as the Idempotency-Key, is specified and tested through the Tenant API.
 
 ## The harness
 

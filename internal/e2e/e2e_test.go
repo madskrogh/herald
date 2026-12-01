@@ -177,7 +177,7 @@ func TestMessageIsDeliveredSigned(t *testing.T) {
 
 	attempts := waitAttempts(ctx, t, ep, 1)
 	checkSigned(t, attempts, messageID, payload)
-	waitOneDelivery(ctx, t, messageID, e2e.StateSucceeded)
+	waitOneDelivery(ctx, t, tenant, messageID, e2e.StateSucceeded)
 }
 
 // TestMessageIsHandedOffThroughTheAPI checks that a Message's status
@@ -234,7 +234,7 @@ func TestFailedAttemptsAreRetriedWithTheSameWebhookID(t *testing.T) {
 	payload := `{"invoice": 42}`
 	messageID := sendMessage(ctx, t, tenant, app, payload, "")
 
-	waitOneDelivery(ctx, t, messageID, e2e.StateSucceeded)
+	waitOneDelivery(ctx, t, tenant, messageID, e2e.StateSucceeded)
 	// The Delivery has succeeded, so no Attempt comes after these.
 	attempts := waitAttempts(ctx, t, ep, 3)
 	if len(attempts) != 3 {
@@ -256,7 +256,7 @@ func TestAttemptThatTimesOutIsRetried(t *testing.T) {
 	payload := `{"invoice": 42}`
 	messageID := sendMessage(ctx, t, tenant, app, payload, "")
 
-	waitOneDelivery(ctx, t, messageID, e2e.StateSucceeded)
+	waitOneDelivery(ctx, t, tenant, messageID, e2e.StateSucceeded)
 	// The Delivery has succeeded, so no Attempt comes after these.
 	attempts := waitAttempts(ctx, t, ep, 2)
 	if len(attempts) != 2 {
@@ -279,7 +279,7 @@ func TestDeliveryFailsWhenTheRetryScheduleRunsOut(t *testing.T) {
 	payload := `{"invoice": 42}`
 	messageID := sendMessage(ctx, t, tenant, app, payload, "")
 
-	waitOneDelivery(ctx, t, messageID, e2e.StateFailed)
+	waitOneDelivery(ctx, t, tenant, messageID, e2e.StateFailed)
 	// The Delivery has failed, so no Attempt comes after these.
 	attempts := waitAttempts(ctx, t, ep, 8)
 	if len(attempts) != 8 {
@@ -310,7 +310,7 @@ func TestDeliveryAPIShowsWhyADeliveryFailed(t *testing.T) {
 	createEndpoint(ctx, t, tenant, app, ep)
 	messageID := sendMessage(ctx, t, tenant, app, `{"invoice": 42}`, "")
 
-	deliveries := waitOneDeliveryAPI(ctx, t, tenant, messageID, e2e.StateSucceeded)
+	deliveries := waitOneDelivery(ctx, t, tenant, messageID, e2e.StateSucceeded)
 	attempts, err := tenant.WaitAttempts(ctx, deliveries[0].ID, 3)
 	if err != nil {
 		t.Fatalf("WaitAttempts: %v", err)
@@ -352,8 +352,8 @@ func TestRepeatedIdempotencyKeyMakesOneDelivery(t *testing.T) {
 	if other == first {
 		t.Errorf("another Idempotency-Key: Message ID = %s, the same as the first's", other)
 	}
-	waitOneDelivery(ctx, t, first, e2e.StateSucceeded)
-	waitOneDelivery(ctx, t, other, e2e.StateSucceeded)
+	waitOneDelivery(ctx, t, tenant, first, e2e.StateSucceeded)
+	waitOneDelivery(ctx, t, tenant, other, e2e.StateSucceeded)
 	// Both Messages' Deliveries have succeeded, so no Attempt comes after
 	// these.
 	attempts := waitAttempts(ctx, t, ep, 2)
@@ -397,7 +397,7 @@ func TestSlowEndpointDoesNotDelayAnother(t *testing.T) {
 	// held every worker. It must succeed well before then.
 	fastCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	waitOneDelivery(fastCtx, t, fastMessage, e2e.StateSucceeded)
+	waitOneDelivery(fastCtx, t, tenant, fastMessage, e2e.StateSucceeded)
 	// Nothing has released the slow Endpoint's Attempts, so the fast Delivery
 	// didn't wait for any of them, and the cap held the slow Endpoint to 4.
 	if got := len(waitAttempts(ctx, t, slow, 0)); got != 4 {
@@ -405,7 +405,7 @@ func TestSlowEndpointDoesNotDelayAnother(t *testing.T) {
 	}
 	releaseOnce()
 	for _, m := range slowMessages {
-		waitOneDelivery(ctx, t, m, e2e.StateSucceeded)
+		waitOneDelivery(ctx, t, tenant, m, e2e.StateSucceeded)
 	}
 }
 
@@ -461,27 +461,9 @@ func checkSigned(t *testing.T, attempts []endpointtest.Attempt, messageID, paylo
 	}
 }
 
-// waitOneDelivery waits until the Message's Deliveries have finished and
-// checks that it has one, in state want.
-func waitOneDelivery(ctx context.Context, t *testing.T, messageID string, want e2e.DeliveryState) {
-	t.Helper()
-	deliveries, err := stack.WaitDeliveries(ctx, messageID)
-	if err != nil {
-		t.Fatalf("WaitDeliveries: %v", err)
-	}
-	var got []e2e.DeliveryState
-	for _, d := range deliveries {
-		got = append(got, d.State)
-	}
-	if diff := cmp.Diff([]e2e.DeliveryState{want}, got); diff != "" {
-		t.Errorf("Message %s: Delivery states (-want +got):\n%s", messageID, diff)
-	}
-}
-
-// waitOneDeliveryAPI is waitOneDelivery through the Tenant API: it waits
-// until the Message has Deliveries and none is pending, and checks that it
-// has one, in state want.
-func waitOneDeliveryAPI(ctx context.Context, t *testing.T, tenant *e2e.Tenant, messageID string, want e2e.DeliveryState) []e2e.Delivery {
+// waitOneDelivery waits until the Tenant API lists Deliveries for the Message
+// and none is pending, and checks that it has one, in state want.
+func waitOneDelivery(ctx context.Context, t *testing.T, tenant *e2e.Tenant, messageID string, want e2e.DeliveryState) []e2e.Delivery {
 	t.Helper()
 	id, err := uuid.Parse(messageID)
 	if err != nil {

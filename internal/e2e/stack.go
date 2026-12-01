@@ -189,28 +189,6 @@ func poll(ctx context.Context, check func() (done bool, err error)) error {
 	}
 }
 
-// WaitDeliveries waits until the Message with the given ID has Deliveries
-// and none of them is pending, and returns them, ordered by ID.
-func (s *Stack) WaitDeliveries(ctx context.Context, messageID string) ([]Delivery, error) {
-	id, err := uuid.Parse(messageID)
-	if err != nil {
-		return nil, fmt.Errorf("message ID %q: %w", messageID, err)
-	}
-	var deliveries []Delivery
-	err = poll(ctx, func() (bool, error) {
-		var err error
-		deliveries, err = s.MessageDeliveries(ctx, id)
-		return len(deliveries) > 0 && !anyPending(deliveries), err
-	})
-	switch {
-	case err != nil && ctx.Err() == nil:
-		return nil, err
-	case err != nil:
-		return deliveries, fmt.Errorf("message %s: %d Deliveries, waiting for all to finish: %w", messageID, len(deliveries), err)
-	}
-	return deliveries, nil
-}
-
 // GoroutineProfile returns the service's goroutine profile, in pprof's
 // debug=1 text. Each request has a connection of its own, closed after it,
 // so the profiles a caller compares don't count a connection kept from the
@@ -407,8 +385,7 @@ func (t *Tenant) ListDeliveries(ctx context.Context, messageID uuid.UUID) ([]Del
 }
 
 // WaitFinishedDeliveries waits until the Tenant API lists Deliveries for the
-// Message and none is pending, and returns them. It is Stack.WaitDeliveries
-// through the Tenant API.
+// Message and none is pending, and returns them.
 func (t *Tenant) WaitFinishedDeliveries(ctx context.Context, messageID uuid.UUID) ([]Delivery, error) {
 	var deliveries []Delivery
 	err := poll(ctx, func() (bool, error) {
