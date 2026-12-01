@@ -84,7 +84,11 @@ How to ask:
 - **Neutral alternatives.** Each option gets its consequence; none gets a defence. State your lean separately, in one sentence.
 - **No default-yes endings.** Never write "approve as is" or anything that turns thinking into a vote.
 
-Wait for the answer before going on. Record each decision as an `Agent, for the human:` comment on the issue (see "What the history records"), with the question or finding it answers. The issue, with its decisions, is what the change is checked against: `standards-review` reads it alongside the requirements the change touches. A point the human chooses to leave open is recorded as "left open, ships as the PR does it".
+A point that fails the gates never stops the session. Settle it by the existing rules (the Workflow, the spec, the ADRs, this file) and carry on to the PR: don't ask whether to continue, whether to file a follow-up, or whether a review applies to a deferred finding (deferring a finding rejects it, so step 5 covers it).
+
+Non-blocking follow-ups (stale text outside the change's scope, Low findings left for later) are drafted in `~/issue-drafts/`, not filed, unless the human asks for them to be filed. List each in the final report with the PR link. The PR doesn't wait for a draft to be filed: its description names the draft as unfiled, and once the human files the issue, edit its link in (an edit to the description neither re-runs CI nor dismisses an approval; only a push does). This leaves support issues that do block the feature to #189.
+
+When a point does pass the gates, wait for the answer before going on. Record each decision as an `Agent, for the human:` comment on the issue (see "What the history records"), with the question or finding it answers. The issue, with its decisions, is what the change is checked against: `standards-review` reads it alongside the requirements the change touches. A point the human chooses to leave open is recorded as "left open, ships as the PR does it".
 
 ## What the history records
 
