@@ -19,13 +19,6 @@ CREATE TABLE ingest.api_keys (
     key_hash  bytea NOT NULL
 );
 
-CREATE TABLE ingest.messages (
-    id              uuid NOT NULL,
-    tenant_id     uuid NOT NULL,
-    handed_off_at timestamptz,
-    parked_at     timestamptz
-);
-
 CREATE SCHEMA delivery;
 
 CREATE TABLE delivery.deliveries (

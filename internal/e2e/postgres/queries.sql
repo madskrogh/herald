@@ -10,16 +10,6 @@ RETURNING id;
 INSERT INTO ingest.api_keys (tenant_id, key_hash)
 VALUES (@tenant_id, @key_hash);
 
--- name: ListTenantMessages :many
--- Every Message of the Tenant, in ID order, with whether it is handed off
--- and whether it is Parked.
-SELECT id,
-       (handed_off_at IS NOT NULL)::boolean AS handed_off,
-       (parked_at IS NOT NULL)::boolean AS parked
-FROM ingest.messages
-WHERE tenant_id = @tenant_id
-ORDER BY id;
-
 -- name: ListMessageDeliveries :many
 SELECT id, message_id, endpoint_id, state
 FROM delivery.deliveries
