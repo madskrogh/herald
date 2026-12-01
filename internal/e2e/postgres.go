@@ -31,14 +31,6 @@ type Delivery struct {
 	State      DeliveryState
 }
 
-// MessageStatus is where a Message is: handed off, Parked, or still in the
-// Outbox.
-type MessageStatus struct {
-	ID        uuid.UUID
-	HandedOff bool
-	Parked    bool
-}
-
 // MessageDeliveries returns the Deliveries of the Message with the given ID,
 // whatever their state, ordered by ID.
 func (s *Stack) MessageDeliveries(ctx context.Context, messageID uuid.UUID) ([]Delivery, error) {
@@ -61,20 +53,6 @@ func (s *Stack) RecordedAttempts(ctx context.Context, deliveryID uuid.UUID) (int
 		return 0, fmt.Errorf("count the attempts of delivery %s: %w", deliveryID, err)
 	}
 	return int(n), nil
-}
-
-// TenantMessages returns where each of the Tenant's Messages is, ordered by
-// ID.
-func (s *Stack) TenantMessages(ctx context.Context, tenantID uuid.UUID) ([]MessageStatus, error) {
-	rows, err := s.postgres.ListTenantMessages(ctx, tenantID)
-	if err != nil {
-		return nil, fmt.Errorf("read the messages of tenant %s: %w", tenantID, err)
-	}
-	messages := make([]MessageStatus, len(rows))
-	for i, r := range rows {
-		messages[i] = MessageStatus(r)
-	}
-	return messages, nil
 }
 
 func anyPending(deliveries []Delivery) bool {
