@@ -12,6 +12,7 @@ import (
 	"github.com/madskrogh/herald/internal/e2e"
 	"github.com/madskrogh/herald/internal/endpointtest"
 	"github.com/madskrogh/herald/internal/scenario"
+	"github.com/madskrogh/herald/internal/spanschema"
 )
 
 const (
@@ -36,6 +37,17 @@ func spanRun() (scenario.Observations, []e2e.Span) {
 			TraceID: trace, SpanID: id, ParentSpanID: parent, Name: name, ServiceName: service,
 			Start: at(start), End: at(start + 10), StatusCode: "Ok",
 			Attributes: map[string]string{"herald.tenant_id": tenantID, "herald.error": ""},
+		}
+		// An Attempt of the original schedule has replay 0. R-53 has every
+		// span carry exactly the attributes the span schema gives it, and
+		// the schema may or may not list this one yet, so the fixture
+		// carries it only when it does. Until the schema lists it, and
+		// after, a schema that dropped it by mistake would pass here: the
+		// fixture follows the schema, so the span check and the fixture
+		// agree. Once it is listed, a later check change writes it as a
+		// literal.
+		if name == "attempt" && schemaLists(name, "herald.replay") {
+			s.Attributes["herald.replay"] = "0"
 		}
 		for k, v := range attrs {
 			s.Attributes[k] = v
@@ -696,4 +708,14 @@ func TestCheckSpansExcusesAFailedReadOnlyInARestartPhase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// schemaLists reports whether the span schema lists the attribute for the
+// span.
+func schemaLists(span, attribute string) bool {
+	schema, err := spanschema.Load()
+	if err != nil {
+		panic(err) // The spec is embedded: it can't fail to load.
+	}
+	return slices.Contains(schema.Spans[span].Attributes, attribute)
 }
