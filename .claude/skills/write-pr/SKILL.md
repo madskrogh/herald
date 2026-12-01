@@ -21,7 +21,7 @@ The reviewer works like a coach. They hold the context (the business, the users,
 
 - The issue: goal, why it matters, stakes and risk appetite, non-goals, and the decisions recorded in its comments.
 - The requirement IDs the diff adds, changes or withdraws in the spec, and each decision it surfaced from existing code: a value or behaviour that was only in the code and is now a requirement.
-- Whether the diff changes how a Message, Delivery or lease moves between states, and if so, its transitions after the change, read from the code (see "State diagram").
+- Whether the diff meets the "When" of "State diagram", and if so, the transitions after the change, read from the code.
 - Surprises recorded during implementation: anywhere reality didn't match the issue or plan.
 - Review findings and their outcomes, with the reason given for each and the rejection review's verdict.
 - Evidence for load-bearing claims: tests, file and line, logs, queries.
@@ -68,37 +68,37 @@ If the run didn't happen, or stopped before it finished, it goes under Not verif
 
 A change to how something moves between states is hard to review from the diff: the reviewer has to rebuild the transitions from code spread over several functions. A diagram gives them that view.
 
-- **When:** the diff changes code that sets a state column (`state`, `handed_off_at`, `parked_at`, `lease_id`, `next_attempt_at`), or that decides between those outcomes. That is a Message, a Delivery or a lease gaining, losing or rerouting a transition, or a transition now triggered by something else. Otherwise leave it out.
+- **When:** the diff changes code that sets one of the columns that record where a Message, Delivery or lease stands (`state`, `handed_off_at`, `parked_at`, `lease_id`, `next_attempt_at`), or code that decides which value they get. That is how a transition is added, removed or rerouted, or comes to be triggered by something else, and it can be checked against the diff. Otherwise leave the diagram out.
 - **Where:** right after the plain explanation, before Closes, never in a collapsed section. It frames the rest of the description and the diff.
-- **What:** a Mermaid `stateDiagram-v2` of that thing after the change. One diagram per thing whose transitions changed.
-  - Name states and steps as the operator sees them, in the words of `GLOSSARY.md`, not as columns or functions. Put the condition in brackets: `Sent --> Sent: its part is rejected [split in half]`.
+- **What:** a Mermaid `stateDiagram-v2` of that thing after the change. One diagram for each of them whose transitions changed.
+  - Name states and steps as the operator sees them, in the words of `GLOSSARY.md` where it has them, not as columns or functions. Put the condition in brackets: `InBatch --> InBatch: its part is rejected [split in half]`.
   - Say above it that it was drawn by hand from the code, not produced or checked by a model checker.
   - Below it, one sentence names the transition the PR added, removed or rerouted, and what it caused or now allows.
 
-The model is #185's ([comment](https://github.com/madskrogh/herald/pull/185#issuecomment-7280310783)):
+The model is #185's ([comment](https://github.com/madskrogh/herald/pull/185#issuecomment-7280310783)), here with its states renamed to the words of `GLOSSARY.md`:
 
 ````markdown
-How one Message moves through a handoff round after this PR (R-59, R-60). Drawn by hand from the code, not produced or checked by a model checker.
+How one Message moves through a Handoff after this PR (R-59, R-60). Drawn by hand from the code, not produced or checked by a model checker.
 
 ```mermaid
 stateDiagram-v2
     Waiting: Waiting in the Outbox
-    Sent: Sent with others
-    Alone: Sent alone
+    InBatch: In a Batch with others
+    Alone: In a Batch of its own
     HandedOff: Handed off
     Parked: Parked
-    Waiting --> Sent: a relay claims it
-    Sent --> HandedOff: a dispatcher stores its part
-    Sent --> Sent: its part is rejected [split in half]
-    Sent --> Alone: its part is rejected [down to one]
-    Sent --> Waiting: the dispatcher fails, or no reply [round rolls back]
+    Waiting --> InBatch: a relay claims it
+    InBatch --> HandedOff: the dispatcher stores its part
+    InBatch --> InBatch: its part is rejected [split in half]
+    InBatch --> Alone: its part is rejected [down to one]
+    InBatch --> Waiting: the dispatcher fails, or no reply [round rolls back]
     Alone --> HandedOff: stored alone
     Alone --> Parked: rejected alone
     Alone --> Waiting: the dispatcher fails [round rolls back]
     Parked --> Waiting: an operator clears it
 ```
 
-Before this PR, "Sent alone" could also go to "Parked" when the Message failed alone for any reason, as long as another Message of the Batch had been stored. That path is how an outage partway through the search parked a good Message (#66, third case).
+Before this PR, "In a Batch of its own" could also go to "Parked" when the Message failed alone for any reason, as long as another Message of the Batch had been stored. That path is how an outage partway through the search parked a good Message (#66, third case).
 ````
 
 ## Read closely
@@ -143,7 +143,7 @@ Write "None" under a heading with nothing to list. The summary counts both, `Tra
 ## Before publishing, check
 
 - Could someone new to the codebase understand the opening?
-- If the diff changes code that sets a state column or decides between those outcomes, is there a state diagram right after the plain explanation, outside any collapsed section, with the sentence naming the transition that changed?
+- If the diff meets the "When" of "State diagram", is there a diagram right after the plain explanation, outside any collapsed section, with the line saying it was drawn by hand from the code and the sentence naming the transition that changed?
 - Does the description link the issue and, if decisions were recorded there, say so without repeating them?
 - Does Requirements list every requirement ID the diff adds, changes or withdraws, and every decision surfaced from code, or say "None"?
 - Is every rejection that rests on intent either settled by a decision recorded on the issue or marked "settled by reading the issue"?
