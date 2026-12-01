@@ -52,9 +52,11 @@ func Run(ctx context.Context, stack *e2e.Stack, compose Compose, s Scenario, log
 	}
 	for i, phase := range s.Phases {
 		logger.InfoContext(ctx, "phase", "number", i+1, "fault", phase.Fault, "messages", len(phase.Messages))
+		start := time.Now()
 		if err := r.runPhase(ctx, phase); err != nil {
 			return Observations{}, fmt.Errorf("phase %d (%q): %w", i+1, phase.Fault, err)
 		}
+		obs.PhaseWindows = append(obs.PhaseWindows, Window{Start: start, End: time.Now()})
 	}
 	for _, ep := range r.endpoints {
 		attempts, err := ep.WaitAttempts(ctx, 0)
@@ -215,12 +217,12 @@ func (r *runner) wait(ctx context.Context, messages []Message) error {
 			continue
 		}
 		waited[sent.ID] = true
-		deliveries, err := r.stack.WaitDeliveries(ctx, sent.ID.String())
+		deliveries, err := waitFinished(ctx, r.tenant, sent.ID)
 		if err != nil {
 			return fmt.Errorf("message %s: %w", m.Name, err)
 		}
 		for _, d := range deliveries {
-			recorded, err := r.stack.RecordedAttempts(ctx, d.ID)
+			recorded, err := countRecorded(ctx, r.tenant, d.ID)
 			if err != nil {
 				return fmt.Errorf("message %s: %w", m.Name, err)
 			}
