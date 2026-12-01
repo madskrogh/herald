@@ -113,6 +113,9 @@ type call struct {
 	// idempotencyKey is sent as the Idempotency-Key HTTP header or the
 	// "idempotency-key" metadata; empty for none.
 	idempotencyKey string
+	// traceparent is sent as the traceparent HTTP header or metadata, as a
+	// Tenant that traces its own calls would send it; empty for none.
+	traceparent string
 }
 
 func createApplication(name string) call {
@@ -256,6 +259,9 @@ func invokeGRPC(t *testing.T, a *api, authorization string, c call, resp proto.M
 	if c.idempotencyKey != "" {
 		ctx = metadata.AppendToOutgoingContext(ctx, "idempotency-key", c.idempotencyKey)
 	}
+	if c.traceparent != "" {
+		ctx = metadata.AppendToOutgoingContext(ctx, "traceparent", c.traceparent)
+	}
 	if resp == nil {
 		// Any response decodes into Empty, as unknown fields.
 		resp = &emptypb.Empty{}
@@ -304,6 +310,9 @@ func doREST(t *testing.T, a *api, authorization string, c call) (codes.Code, []b
 	}
 	if c.idempotencyKey != "" {
 		req.Header.Set("Idempotency-Key", c.idempotencyKey)
+	}
+	if c.traceparent != "" {
+		req.Header.Set("Traceparent", c.traceparent)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
