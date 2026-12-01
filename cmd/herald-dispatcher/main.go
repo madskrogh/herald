@@ -49,6 +49,7 @@ import (
 
 	"github.com/madskrogh/herald/internal/config"
 	"github.com/madskrogh/herald/internal/delivery"
+	"github.com/madskrogh/herald/internal/deliveryread"
 	"github.com/madskrogh/herald/internal/handoff"
 	"github.com/madskrogh/herald/internal/profiling"
 	"github.com/madskrogh/herald/internal/retry"
@@ -198,6 +199,11 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 	}, logger)
 	intake := delivery.NewIntake(store, time.Now, tp, logger)
 	if _, err := intake.Subscribe(ctx, nc, handoff.Subject, handoff.QueueGroup); err != nil {
+		nc.Close()
+		return err
+	}
+	reader := delivery.NewReader(store, tp, logger)
+	if _, err := reader.Subscribe(ctx, nc, deliveryread.DefaultSubjects, deliveryread.QueueGroup); err != nil {
 		nc.Close()
 		return err
 	}

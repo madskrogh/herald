@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package herald.tenant.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// DeliveryService says what became of a Message at each of its Endpoints: a
+// Delivery's state, and the Attempts made for it. Herald reads them from
+// the dispatchers, so a call fails with UNAVAILABLE (503 over REST) when
+// none answers.
+service DeliveryService {
+  // ListDeliveries returns a Message's Deliveries, in ascending ID order,
+  // each with its state. A Message has Deliveries once it is handed off:
+  // until then the list is empty.
+  rpc ListDeliveries(ListDeliveriesRequest) returns (ListDeliveriesResponse) {
+    option (google.api.http) = {get: "/v1/messages/{message_id}/deliveries"};
+  }
+
+  // ListAttempts returns a Delivery's Attempts, oldest first.
+  rpc ListAttempts(ListAttemptsRequest) returns (ListAttemptsResponse) {
+    option (google.api.http) = {get: "/v1/deliveries/{delivery_id}/attempts"};
+  }
+}
+
+// Delivery is a Message on its way to one Endpoint.
+message Delivery {
+  string id = 1;
+  string message_id = 2;
+  string endpoint_id = 3;
+  // Where the Delivery is, as one of three lowercase strings:
+  //
+  //   - "pending": Herald is still making Attempts, or has yet to make the
+  //     first.
+  //   - "succeeded": an Attempt got a 2xx response.
+  //   - "failed": every Attempt of the retry schedule failed.
+  string state = 4;
+}
+
+// Attempt is one HTTP request Herald made for a Delivery.
+message Attempt {
+  // 0 for the original schedule of the Delivery.
+  int32 replay = 1;
+  // Counted from 1 within its replay.
+  int32 number = 2;
+  google.protobuf.Timestamp started_at = 3;
+  // The response's status code, or 0 when there was no response.
+  int32 status_code = 4;
+  // How long the request took, in milliseconds, up to the response headers
+  // or the error.
+  int64 latency_ms = 5;
+  // The start of the response body: at most 4 KiB of what the Endpoint
+  // sent, as text. Each run of bytes that aren't valid UTF-8 is replaced by one U+FFFD, so
+  // a binary body, or text cut in the middle of a character, comes back
+  // altered.
+  string response_body = 6;
+  // Why there was no response, such as a refused connection. Empty when
+  // there was one.
+  string error = 7;
+}
+
+message ListDeliveriesRequest {
+  string message_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListDeliveriesResponse {
+  repeated Delivery deliveries = 1;
+  string next_page_token = 2;
+}
+
+message ListAttemptsRequest {
+  string delivery_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListAttemptsResponse {
+  repeated Attempt attempts = 1;
+  string next_page_token = 2;
+}

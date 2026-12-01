@@ -26,6 +26,12 @@ const (
 	SpanStoreDeliveries = "store_deliveries"
 	// SpanAttempt is one Attempt.
 	SpanAttempt = "attempt"
+	// SpanReadDeliveries is a dispatcher reading a Message's Deliveries for
+	// a Tenant API call, in the call's trace.
+	SpanReadDeliveries = "read_deliveries"
+	// SpanReadAttempts is a dispatcher reading a Delivery's Attempts for a
+	// Tenant API call, in the call's trace.
+	SpanReadAttempts = "read_attempts"
 )
 
 // The attribute keys of Herald's spans. IDs are UUIDs in canonical text form.
@@ -76,6 +82,10 @@ const (
 	// OutcomeFailed: the work failed, and the error says why. For an
 	// Attempt, the Delivery's retry schedule ran out.
 	OutcomeFailed = "failed"
+	// OutcomeRead: the Deliveries or Attempts were read and returned.
+	OutcomeRead = "read"
+	// OutcomeNotFound: the Delivery doesn't exist, or isn't the Tenant's.
+	OutcomeNotFound = "not_found"
 	// OutcomeSucceeded and OutcomePending: the Delivery's state after an
 	// Attempt.
 	OutcomeSucceeded = "succeeded"
@@ -96,6 +106,8 @@ var Schema = map[string][]attribute.Key{
 	SpanHandoff:         {TenantID, ApplicationID, MessageID, BatchSize, DeliveryCount, Outcome, Error},
 	SpanStoreDeliveries: {TenantID, ApplicationID, MessageID, BatchSize, DeliveryCount, Outcome, Error},
 	SpanAttempt:         {TenantID, ApplicationID, EndpointID, MessageID, DeliveryID, AttemptNumber, Outcome, StatusCode, LatencyMs, LatenessMs, Error},
+	SpanReadDeliveries:  {TenantID, MessageID, Outcome, Error},
+	SpanReadAttempts:    {TenantID, DeliveryID, Outcome, Error},
 }
 
 // Outcomes lists the values of Outcome each span Herald emits takes. A test
@@ -106,6 +118,8 @@ var Outcomes = map[string][]string{
 	SpanHandoff:         {OutcomeHandedOff, OutcomeParked, OutcomeFailed},
 	SpanStoreDeliveries: {OutcomeStored, OutcomeFailed},
 	SpanAttempt:         {OutcomeSucceeded, OutcomePending, OutcomeFailed, OutcomeCutOff, OutcomeNotRecorded},
+	SpanReadDeliveries:  {OutcomeRead, OutcomeFailed},
+	SpanReadAttempts:    {OutcomeRead, OutcomeNotFound, OutcomeFailed},
 }
 
 // grpcCodes returns the name of each gRPC status code, the outcome of a

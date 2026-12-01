@@ -379,6 +379,133 @@ func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSiz
 	}
 }
 
+// ListDeliveries lists the Deliveries of a Message through the Tenant API, in
+// the order it returns them (R-126), following next_page_token to the last
+// page. It fails if a page's next_page_token is the token that asked for it.
+func (t *Tenant) ListDeliveries(ctx context.Context, messageID uuid.UUID) ([]Delivery, error) {
+	path := "/v1/messages/" + messageID.String() + "/deliveries"
+	var deliveries []Delivery
+	err := t.eachPage(path, func(query url.Values) (string, error) {
+		var resp struct {
+			Deliveries []struct {
+				ID         uuid.UUID `json:"id"`
+				MessageID  uuid.UUID `json:"message_id"`
+				EndpointID uuid.UUID `json:"endpoint_id"`
+				State      string    `json:"state"`
+			} `json:"deliveries"`
+			NextPageToken string `json:"next_page_token"`
+		}
+		if err := t.request(ctx, http.MethodGet, path, query, nil, nil, &resp); err != nil {
+			return "", err
+		}
+		for _, d := range resp.Deliveries {
+			deliveries = append(deliveries, Delivery{ID: d.ID, MessageID: d.MessageID, EndpointID: d.EndpointID, State: DeliveryState(d.State)})
+		}
+		return resp.NextPageToken, nil
+	})
+	return deliveries, err
+}
+
+// WaitFinishedDeliveries waits until the Tenant API lists Deliveries for the
+// Message and none is pending, and returns them. It is Stack.WaitDeliveries
+// through the Tenant API.
+func (t *Tenant) WaitFinishedDeliveries(ctx context.Context, messageID uuid.UUID) ([]Delivery, error) {
+	var deliveries []Delivery
+	err := poll(ctx, func() (bool, error) {
+		var err error
+		deliveries, err = t.ListDeliveries(ctx, messageID)
+		return len(deliveries) > 0 && !anyPending(deliveries), err
+	})
+	if err != nil {
+		return deliveries, fmt.Errorf("message %s: %d Deliveries, waiting for all to finish: %w", messageID, len(deliveries), err)
+	}
+	return deliveries, nil
+}
+
+// RecordedAttempt is what the Tenant API's list Attempts call gives of an
+// Attempt (R-127).
+type RecordedAttempt struct {
+	Replay       int
+	Number       int
+	StatusCode   int
+	LatencyMs    int64
+	ResponseBody string
+	Error        string
+}
+
+// ListAttempts lists the Attempts Herald recorded for a Delivery through the
+// Tenant API, oldest first (R-127), following next_page_token to the last
+// page.
+func (t *Tenant) ListAttempts(ctx context.Context, deliveryID uuid.UUID) ([]RecordedAttempt, error) {
+	path := "/v1/deliveries/" + deliveryID.String() + "/attempts"
+	var attempts []RecordedAttempt
+	err := t.eachPage(path, func(query url.Values) (string, error) {
+		var resp struct {
+			Attempts []struct {
+				Replay       int    `json:"replay"`
+				Number       int    `json:"number"`
+				StatusCode   int    `json:"status_code"`
+				LatencyMs    string `json:"latency_ms"`
+				ResponseBody string `json:"response_body"`
+				Error        string `json:"error"`
+			} `json:"attempts"`
+			NextPageToken string `json:"next_page_token"`
+		}
+		if err := t.request(ctx, http.MethodGet, path, query, nil, nil, &resp); err != nil {
+			return "", err
+		}
+		for _, a := range resp.Attempts {
+			// int64 is a string in JSON.
+			latency, err := strconv.ParseInt(a.LatencyMs, 10, 64)
+			if err != nil {
+				return "", fmt.Errorf("GET %s: latency_ms %q: %w", path, a.LatencyMs, err)
+			}
+			attempts = append(attempts, RecordedAttempt{Replay: a.Replay, Number: a.Number, StatusCode: a.StatusCode, LatencyMs: latency, ResponseBody: a.ResponseBody, Error: a.Error})
+		}
+		return resp.NextPageToken, nil
+	})
+	return attempts, err
+}
+
+// WaitAttempts waits until the Tenant API lists at least n Attempts for the
+// Delivery, and returns them.
+func (t *Tenant) WaitAttempts(ctx context.Context, deliveryID uuid.UUID, n int) ([]RecordedAttempt, error) {
+	var attempts []RecordedAttempt
+	err := poll(ctx, func() (bool, error) {
+		var err error
+		attempts, err = t.ListAttempts(ctx, deliveryID)
+		return len(attempts) >= n, err
+	})
+	if err != nil {
+		return attempts, fmt.Errorf("delivery %s: %d Attempts, waiting for %d: %w", deliveryID, len(attempts), n, err)
+	}
+	return attempts, nil
+}
+
+// eachPage calls page for each page of the list at path, the first with no
+// page_token and each next with the token the one before returned, until a
+// page returns none. It fails if a page returns the token that asked for it,
+// which would never reach the last page.
+func (t *Tenant) eachPage(path string, page func(query url.Values) (next string, err error)) error {
+	token := ""
+	for {
+		query := url.Values{}
+		if token != "" {
+			query.Set("page_token", token)
+		}
+		next, err := page(query)
+		switch {
+		case err != nil:
+			return err
+		case next == "":
+			return nil
+		case next == token:
+			return fmt.Errorf("GET %s: page_token %q returned itself as next_page_token", path, token)
+		}
+		token = next
+	}
+}
+
 // call POSTs body as JSON to path and decodes the response into resp.
 func (t *Tenant) call(ctx context.Context, path string, body any, header http.Header, resp any) error {
 	data, err := json.Marshal(body)

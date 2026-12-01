@@ -10,6 +10,10 @@
       "description": "ApplicationService manages a Tenant's Applications."
     },
     {
+      "name": "DeliveryService",
+      "description": "DeliveryService says what became of a Message at each of its Endpoints: a\nDelivery's state, and the Attempts made for it. Herald reads them from\nthe dispatchers, so a call fails with UNAVAILABLE (503 over REST) when\nnone answers."
+    },
+    {
       "name": "EndpointService",
       "description": "EndpointService manages the Endpoints registered under an Application."
     },
@@ -287,6 +291,50 @@
         ]
       }
     },
+    "/v1/deliveries/{delivery_id}/attempts": {
+      "get": {
+        "summary": "ListAttempts returns a Delivery's Attempts, oldest first.",
+        "operationId": "DeliveryService_ListAttempts",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListAttemptsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "DeliveryService"
+        ]
+      }
+    },
     "/v1/messages": {
       "post": {
         "summary": "CreateMessage accepts a Message for one of the Tenant's Applications.\nHerald delivers it to each of the Application's Endpoints whose filter\nmatches its Event type.",
@@ -358,6 +406,50 @@
           "MessageService"
         ]
       }
+    },
+    "/v1/messages/{message_id}/deliveries": {
+      "get": {
+        "summary": "ListDeliveries returns a Message's Deliveries, in ascending ID order,\neach with its state. A Message has Deliveries once it is handed off:\nuntil then the list is empty.",
+        "operationId": "DeliveryService_ListDeliveries",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListDeliveriesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "DeliveryService"
+        ]
+      }
     }
   },
   "definitions": {
@@ -420,6 +512,44 @@
       },
       "description": "Application is one of a Tenant's customers: the owner of a set of Endpoints."
     },
+    "v1Attempt": {
+      "type": "object",
+      "properties": {
+        "replay": {
+          "type": "integer",
+          "format": "int32",
+          "description": "0 for the original schedule of the Delivery."
+        },
+        "number": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Counted from 1 within its replay."
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status_code": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The response's status code, or 0 when there was no response."
+        },
+        "latency_ms": {
+          "type": "string",
+          "format": "int64",
+          "description": "How long the request took, in milliseconds, up to the response headers\nor the error."
+        },
+        "response_body": {
+          "type": "string",
+          "description": "The start of the response body: at most 4 KiB of what the Endpoint\nsent, as text. Bytes that aren't valid UTF-8 are replaced by U+FFFD, so\na binary body, or text cut in the middle of a character, comes back\naltered."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why there was no response, such as a refused connection. Empty when\nthere was one."
+        }
+      },
+      "description": "Attempt is one HTTP request Herald made for a Delivery."
+    },
     "v1CreateApplicationRequest": {
       "type": "object",
       "properties": {
@@ -469,6 +599,26 @@
           "$ref": "#/definitions/v1Message"
         }
       }
+    },
+    "v1Delivery": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "endpoint_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "- \"pending\": Herald is still making Attempts, or has yet to make the\n    first.\n  - \"succeeded\": an Attempt got a 2xx response.\n  - \"failed\": every Attempt of the retry schedule failed.",
+          "title": "Where the Delivery is, as one of three lowercase strings:"
+        }
+      },
+      "description": "Delivery is a Message on its way to one Endpoint."
     },
     "v1Endpoint": {
       "type": "object",
@@ -529,6 +679,36 @@
           "items": {
             "type": "object",
             "$ref": "#/definitions/v1Application"
+          }
+        },
+        "next_page_token": {
+          "type": "string"
+        }
+      }
+    },
+    "v1ListAttemptsResponse": {
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Attempt"
+          }
+        },
+        "next_page_token": {
+          "type": "string"
+        }
+      }
+    },
+    "v1ListDeliveriesResponse": {
+      "type": "object",
+      "properties": {
+        "deliveries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Delivery"
           }
         },
         "next_page_token": {

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -24,17 +25,20 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/madskrogh/herald/internal/deliveryread"
 	tenantv1 "github.com/madskrogh/herald/internal/gen/herald/tenant/v1"
 	"github.com/madskrogh/herald/internal/ingest"
 	"github.com/madskrogh/herald/internal/ingest/ingesttest"
 	"github.com/madskrogh/herald/internal/keyring"
+	"github.com/madskrogh/herald/internal/natstest"
 	"github.com/madskrogh/herald/internal/pgtest"
 	"github.com/madskrogh/herald/internal/telemetry/telemetrytest"
 	"github.com/madskrogh/herald/internal/tenantapi"
+	"github.com/madskrogh/herald/internal/testmain"
 )
 
 func TestMain(m *testing.M) {
-	pgtest.Main(m)
+	testmain.Run(m, pgtest.Start, natstest.Start)
 }
 
 // testKeyring is a keyring with one key of 32 zero bytes, under the ID "test".
@@ -50,6 +54,12 @@ type api struct {
 	restURL string
 	// spans records the API's spans, and checks them against the schema.
 	spans *telemetrytest.Recorder
+	// nc, handoffSubject and readSubjects are how the API reaches the
+	// dispatchers, on NATS subjects of its own. No dispatcher is subscribed
+	// until a test starts one.
+	nc             *nats.Conn
+	handoffSubject string
+	readSubjects   deliveryread.Subjects
 }
 
 // newAPI starts a Tenant API for t. Everything it starts stops when t
@@ -63,7 +73,12 @@ func newAPI(t *testing.T) *api {
 	}
 
 	spans := telemetrytest.NewRecorder(t)
-	srv := tenantapi.NewGRPCServer(store, kr, tenantapi.Config{TracerProvider: spans.Provider}, slog.New(slog.DiscardHandler))
+	nc := natstest.Connect(t)
+	readSubjects := deliveryread.Subjects{Deliveries: natstest.Subject(t), Attempts: natstest.Subject(t)}
+	srv := tenantapi.NewGRPCServer(store, kr, tenantapi.Config{
+		TracerProvider: spans.Provider,
+		Deliveries:     deliveryread.NewClient(nc, readSubjects),
+	}, slog.New(slog.DiscardHandler))
 	var lc net.ListenConfig
 	lis, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -85,7 +100,10 @@ func newAPI(t *testing.T) *api {
 	rest := httptest.NewServer(gateway)
 	t.Cleanup(rest.Close)
 
-	return &api{store: store, pool: pool, keyring: kr, conn: conn, restURL: rest.URL, spans: spans}
+	return &api{
+		store: store, pool: pool, keyring: kr, conn: conn, restURL: rest.URL, spans: spans,
+		nc: nc, handoffSubject: natstest.Subject(t), readSubjects: readSubjects,
+	}
 }
 
 // newTenant creates a Tenant and returns an API key for it.
@@ -283,6 +301,7 @@ var restCodes = map[int]codes.Code{
 	http.StatusRequestEntityTooLarge: codes.ResourceExhausted,
 	// The gateway's default is 400, which means the request itself is wrong.
 	http.StatusUnprocessableEntity: codes.FailedPrecondition,
+	http.StatusServiceUnavailable:  codes.Unavailable,
 }
 
 func invokeREST(t *testing.T, a *api, authorization string, c call, resp proto.Message) codes.Code {

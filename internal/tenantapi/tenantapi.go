@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/madskrogh/herald/internal/deliveryread"
 	tenantv1 "github.com/madskrogh/herald/internal/gen/herald/tenant/v1"
 	"github.com/madskrogh/herald/internal/ingest"
 	"github.com/madskrogh/herald/internal/keyring"
@@ -38,6 +39,9 @@ type Config struct {
 	AllowHTTPEndpoints bool
 	// TracerProvider makes the span of each call, or nil for none.
 	TracerProvider trace.TracerProvider
+	// Deliveries reads Deliveries and Attempts from the dispatchers. With
+	// none, the Delivery calls fail as when no dispatcher answers.
+	Deliveries DeliveryReader
 }
 
 // NewGRPCServer returns a gRPC server that serves the Tenant API. Signing
@@ -54,6 +58,7 @@ func NewGRPCServer(store *ingest.Store, kr *keyring.Keyring, cfg Config, logger 
 	tenantv1.RegisterApplicationServiceServer(srv, &applicationServer{store: store})
 	tenantv1.RegisterEndpointServiceServer(srv, &endpointServer{store: store, keyring: kr, allowHTTP: cfg.AllowHTTPEndpoints})
 	tenantv1.RegisterMessageServiceServer(srv, &messageServer{store: store})
+	tenantv1.RegisterDeliveryServiceServer(srv, &deliveryServer{store: store, reader: cfg.Deliveries})
 	return srv
 }
 
@@ -88,6 +93,9 @@ func NewGateway(ctx context.Context, conn grpc.ClientConnInterface) (http.Handle
 	}
 	if err := tenantv1.RegisterMessageServiceHandlerClient(ctx, mux, tenantv1.NewMessageServiceClient(conn)); err != nil {
 		return nil, fmt.Errorf("register message service: %w", err)
+	}
+	if err := tenantv1.RegisterDeliveryServiceHandlerClient(ctx, mux, tenantv1.NewDeliveryServiceClient(conn)); err != nil {
+		return nil, fmt.Errorf("register delivery service: %w", err)
 	}
 	return checkIdempotencyKeyHeader(mux, limitBody(mux, mux)), nil
 }
@@ -177,7 +185,8 @@ func (w statusOverride) WriteHeader(int) {
 
 // statusErrors is a gRPC interceptor that turns the errors the services
 // return into gRPC status errors. Errors that are already status errors are
-// the caller's, and pass through. ingest.ErrNotFound becomes NotFound, and
+// the caller's, and pass through. ingest.ErrNotFound and deliveryread.ErrNotFound become NotFound,
+// deliveryread.ErrUnavailable becomes Unavailable, and
 // ingest.ErrTooManyEndpoints and ingest.ErrIdempotencyKeyReused become
 // FailedPrecondition. Any other error
 // is Herald's own: it is logged, and the caller sees only Internal. None
@@ -197,8 +206,13 @@ func statusErrors(logger *slog.Logger) grpc.UnaryServerInterceptor {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, status.FromContextError(err).Err()
 		}
-		if errors.Is(err, ingest.ErrNotFound) {
+		if errors.Is(err, ingest.ErrNotFound) || errors.Is(err, deliveryread.ErrNotFound) {
 			return nil, status.Error(codes.NotFound, "not found")
+		}
+		if errors.Is(err, deliveryread.ErrUnavailable) {
+			// The cause is for Herald's logs: it names the dispatchers.
+			logger.WarnContext(ctx, "dispatchers unavailable", "method", info.FullMethod, "error", err)
+			return nil, status.Error(codes.Unavailable, "the dispatchers didn't answer, try again")
 		}
 		if errors.Is(err, ingest.ErrTooManyEndpoints) {
 			return nil, status.Errorf(codes.FailedPrecondition, "the Application has %d Endpoints, the most it may have", ingest.MaxEndpoints)

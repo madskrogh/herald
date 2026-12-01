@@ -32,13 +32,9 @@ type page struct {
 
 // parsePage reads a list call's page_size and page_token.
 func parsePage(size int32, token string) (page, error) {
-	switch {
-	case size < 0:
-		return page{}, status.Errorf(codes.InvalidArgument, "page_size %d is negative", size)
-	case size == 0:
-		size = defaultPageSize
-	case size > maxPageSize:
-		size = maxPageSize
+	size, err := pageSize(size)
+	if err != nil {
+		return page{}, err
 	}
 	if token == "" {
 		return page{first: true, size: size}, nil
@@ -48,6 +44,19 @@ func parsePage(size int32, token string) (page, error) {
 		return page{}, status.Errorf(codes.InvalidArgument, "invalid page_token %q", token)
 	}
 	return page{last: uuid.UUID(b), size: size}, nil
+}
+
+// pageSize returns the number of results a list call's page_size asks for.
+func pageSize(size int32) (int32, error) {
+	switch {
+	case size < 0:
+		return 0, status.Errorf(codes.InvalidArgument, "page_size %d is negative", size)
+	case size == 0:
+		return defaultPageSize, nil
+	case size > maxPageSize:
+		return maxPageSize, nil
+	}
+	return size, nil
 }
 
 // fetch is how many results to read for the page: one more than its size, so

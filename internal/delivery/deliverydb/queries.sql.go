@@ -132,6 +132,28 @@ func (q *Queries) CountInFlight(ctx context.Context, arg CountInFlightParams) (i
 	return column_1, err
 }
 
+const deliveryOfTenant = `-- name: DeliveryOfTenant :one
+SELECT EXISTS (
+    SELECT 1
+    FROM delivery.deliveries d
+    JOIN delivery.messages m ON m.id = d.message_id
+    WHERE d.id = $1 AND m.tenant_id = $2
+)::boolean AS found
+`
+
+type DeliveryOfTenantParams struct {
+	DeliveryID uuid.UUID
+	TenantID   uuid.UUID
+}
+
+// Whether the Delivery exists and its Message is the Tenant's.
+func (q *Queries) DeliveryOfTenant(ctx context.Context, arg DeliveryOfTenantParams) (bool, error) {
+	row := q.db.QueryRow(ctx, deliveryOfTenant, arg.DeliveryID, arg.TenantID)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const finishAttempt = `-- name: FinishAttempt :one
 UPDATE delivery.deliveries
 SET attempt_count = attempt_count + 1,
@@ -281,6 +303,58 @@ func (q *Queries) ListAttempts(ctx context.Context, deliveryID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const listAttemptsPage = `-- name: ListAttemptsPage :many
+SELECT number, started_at, status_code, latency_ms, response_body, error
+FROM delivery.attempts
+WHERE delivery_id = $1 AND number >= $2
+ORDER BY number
+LIMIT $3
+`
+
+type ListAttemptsPageParams struct {
+	DeliveryID uuid.UUID
+	FromNumber int32
+	MaxResults int32
+}
+
+type ListAttemptsPageRow struct {
+	Number       int32
+	StartedAt    time.Time
+	StatusCode   pgtype.Int4
+	LatencyMs    int32
+	ResponseBody []byte
+	Error        pgtype.Text
+}
+
+// A page of the Delivery's Attempts, oldest first: those numbered
+// @from_number or more.
+func (q *Queries) ListAttemptsPage(ctx context.Context, arg ListAttemptsPageParams) ([]ListAttemptsPageRow, error) {
+	rows, err := q.db.Query(ctx, listAttemptsPage, arg.DeliveryID, arg.FromNumber, arg.MaxResults)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAttemptsPageRow
+	for rows.Next() {
+		var i ListAttemptsPageRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.StartedAt,
+			&i.StatusCode,
+			&i.LatencyMs,
+			&i.ResponseBody,
+			&i.Error,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueEndpoints = `-- name: ListDueEndpoints :many
 WITH at_cap AS (
     SELECT f.endpoint_id FROM delivery.deliveries f
@@ -374,6 +448,61 @@ func (q *Queries) ListMessageDeliveries(ctx context.Context, messageID uuid.UUID
 			&i.State,
 			&i.NextAttemptAt,
 			&i.Traceparent,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessageDeliveriesPage = `-- name: ListMessageDeliveriesPage :many
+SELECT d.id, d.message_id, d.endpoint_id, d.state
+FROM delivery.deliveries d
+JOIN delivery.messages m ON m.id = d.message_id
+WHERE d.message_id = $1 AND m.tenant_id = $2 AND d.id > $3
+ORDER BY d.id
+LIMIT $4
+`
+
+type ListMessageDeliveriesPageParams struct {
+	MessageID  uuid.UUID
+	TenantID   uuid.UUID
+	After      uuid.UUID
+	MaxResults int32
+}
+
+type ListMessageDeliveriesPageRow struct {
+	ID         uuid.UUID
+	MessageID  uuid.UUID
+	EndpointID uuid.UUID
+	State      string
+}
+
+// A page of the Tenant's Message's Deliveries, in ID order: those after the ID
+// @after, as the Delivery API lists them.
+func (q *Queries) ListMessageDeliveriesPage(ctx context.Context, arg ListMessageDeliveriesPageParams) ([]ListMessageDeliveriesPageRow, error) {
+	rows, err := q.db.Query(ctx, listMessageDeliveriesPage,
+		arg.MessageID,
+		arg.TenantID,
+		arg.After,
+		arg.MaxResults,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMessageDeliveriesPageRow
+	for rows.Next() {
+		var i ListMessageDeliveriesPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MessageID,
+			&i.EndpointID,
+			&i.State,
 		); err != nil {
 			return nil, err
 		}

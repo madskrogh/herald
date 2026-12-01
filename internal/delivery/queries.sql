@@ -129,3 +129,31 @@ SELECT number, started_at, status_code, latency_ms, response_body, error
 FROM delivery.attempts
 WHERE delivery_id = @delivery_id
 ORDER BY number;
+
+-- name: ListMessageDeliveriesPage :many
+-- A page of the Tenant's Message's Deliveries, in ID order: those after the ID
+-- @after, as the Delivery API lists them.
+SELECT d.id, d.message_id, d.endpoint_id, d.state
+FROM delivery.deliveries d
+JOIN delivery.messages m ON m.id = d.message_id
+WHERE d.message_id = @message_id AND m.tenant_id = @tenant_id AND d.id > @after
+ORDER BY d.id
+LIMIT @max_results;
+
+-- name: DeliveryOfTenant :one
+-- Whether the Delivery exists and its Message is the Tenant's.
+SELECT EXISTS (
+    SELECT 1
+    FROM delivery.deliveries d
+    JOIN delivery.messages m ON m.id = d.message_id
+    WHERE d.id = @delivery_id AND m.tenant_id = @tenant_id
+)::boolean AS found;
+
+-- name: ListAttemptsPage :many
+-- A page of the Delivery's Attempts, oldest first: those numbered
+-- @from_number or more.
+SELECT number, started_at, status_code, latency_ms, response_body, error
+FROM delivery.attempts
+WHERE delivery_id = @delivery_id AND number >= @from_number
+ORDER BY number
+LIMIT @max_results;

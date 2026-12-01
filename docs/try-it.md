@@ -129,4 +129,11 @@ docker compose exec clickhouse clickhouse-client --user herald --password herald
     └───────────────────────────────┴───────────────────┴──────────────────┴──────────────────┴──────────────────┴─────────┴────────┴────────────┘
 ```
 
-The services' logs are JSON lines, read with `docker compose logs herald-api herald-dispatcher`. Each line about a Message carries the `trace_id` of its trace. The Delivery API, which will show a Message's Deliveries and Attempts without going to either, comes in M3.
+The services' logs are JSON lines, read with `docker compose logs herald-api herald-dispatcher`. Each line about a Message carries the `trace_id` of its trace. The Delivery API shows a Message's Deliveries, and a Delivery's Attempts, without going to either:
+
+```sh
+curl -sS $API/v1/messages/$MESSAGE/deliveries -H "Authorization: Bearer $KEY"
+curl -sS $API/v1/deliveries/$DELIVERY/attempts -H "Authorization: Bearer $KEY"
+```
+
+The first lists each Delivery with its `state`, `pending`, `succeeded` or `failed`. The second lists its Attempts, oldest first, each with its status code, how long it took, the start of the response body, and the error when there was no response. Both fail with `503` when no herald-dispatcher answers.
