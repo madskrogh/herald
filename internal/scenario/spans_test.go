@@ -38,15 +38,15 @@ func spanRun() (scenario.Observations, []e2e.Span) {
 			Start: at(start), End: at(start + 10), StatusCode: "Ok",
 			Attributes: map[string]string{"herald.tenant_id": tenantID, "herald.error": ""},
 		}
-		for k, v := range attrs {
-			s.Attributes[k] = v
-		}
 		// An Attempt of the original schedule has replay 0. R-53 has every
 		// span carry exactly the attributes the span schema gives it, and
 		// the schema may or may not list this one yet, so the fixture
 		// carries it only when it does.
 		if name == "attempt" && schemaLists(name, "herald.replay") {
 			s.Attributes["herald.replay"] = "0"
+		}
+		for k, v := range attrs {
+			s.Attributes[k] = v
 		}
 		return s
 	}
