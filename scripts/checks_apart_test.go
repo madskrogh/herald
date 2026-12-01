@@ -191,6 +191,83 @@ func TestChecksApart(t *testing.T) {
 			output: []string{"::warning file=.github/workflows/ci.yml,title=CI changed::"},
 		},
 		{
+			name: "an agent-setup file and another file",
+			change: func(t *testing.T, dir string) {
+				write(t, dir, "CLAUDE.md", "internal/delivery/worker.go")
+			},
+			fails: true,
+			output: []string{
+				"agent-setup files:\n  CLAUDE.md\n",
+				"other files:\n  internal/delivery/worker.go\n",
+			},
+		},
+		{
+			name: "every agent-setup file, and only those",
+			change: func(t *testing.T, dir string) {
+				write(t, dir,
+					"CLAUDE.md",
+					".claude/rules/go.md",
+					".claude/skills/tdd/SKILL.md",
+					".claude/hooks/agent-comment.sh",
+					".claude/settings.json",
+					".github/pull_request_template.md",
+					"docs/ai-workflow.md",
+				)
+			},
+		},
+		{
+			// A hook that judges the agent can't change with the feature
+			// it judges, whatever kind the feature's files are.
+			name: "an agent-setup file and a check file",
+			change: func(t *testing.T, dir string) {
+				write(t, dir, ".claude/hooks/agent-comment.sh", "internal/scenario/edge.go")
+			},
+			fails: true,
+			output: []string{
+				"agent-setup files:\n  .claude/hooks/agent-comment.sh\n",
+				"other files:\n  internal/scenario/edge.go\n",
+			},
+		},
+		{
+			// CI's workflows go with any change, so they go with this one.
+			name: "an agent-setup file and a CI change",
+			change: func(t *testing.T, dir string) {
+				write(t, dir, "docs/ai-workflow.md", ".github/workflows/ci.yml")
+			},
+			output: []string{"warning: this change changes CI:\n  .github/workflows/ci.yml\n"},
+		},
+		{
+			name: "an agent-setup file, a CI change and another file",
+			change: func(t *testing.T, dir string) {
+				write(t, dir, ".claude/settings.json", ".github/workflows/ci.yml", "README.md")
+			},
+			fails: true,
+			output: []string{
+				"agent-setup files:\n  .claude/settings.json\n",
+				"other files:\n  README.md\n",
+			},
+		},
+		{
+			// Only the root CLAUDE.md and the listed directories are agent
+			// setup; a file beside them is not.
+			name: "files near the agent setup",
+			change: func(t *testing.T, dir string) {
+				write(t, dir, "docs/CLAUDE.md", ".claude/worktrees/issue-1/README.md", ".claude/other.json", "docs/ai-workflow-notes.md", "README.md")
+			},
+		},
+		{
+			name:     "an agent-setup file renamed out of the agent setup",
+			existing: []string{".claude/rules/go.md"},
+			change: func(t *testing.T, dir string) {
+				if err := os.Mkdir(filepath.Join(dir, "docs"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				git(t, dir, "mv", ".claude/rules/go.md", "docs/go.md")
+			},
+			fails:  true,
+			output: []string{"agent-setup files:\n  .claude/rules/go.md\n", "other files:\n  docs/go.md\n"},
+		},
+		{
 			name: "no check files",
 			change: func(t *testing.T, dir string) {
 				write(t, dir, "internal/delivery/worker.go", "README.md")

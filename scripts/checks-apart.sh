@@ -5,6 +5,11 @@
 # needs both, such as a feature that needs a new invariant, is two PRs: the
 # check first, then the change.
 #
+# It fails the same way for an agent-setup file, the files that tell the
+# agent how to work and judge its work (CLAUDE.md, "Workflow"): they change in
+# a PR of their own, so a feature can't also change what constrains it. Every
+# other file counts against it, check files included.
+#
 # A change to CI's workflows goes with either, and is pointed out with a
 # warning, as a GitHub annotation on the file when run there: it can change
 # how the checks run, but a tool version it pins can be tied to generated
@@ -17,14 +22,14 @@
 # base's copy of it on every PR with BASE=HEAD^1, the main the PR's merge
 # commit was made from, so a PR is judged by the list before it.
 #
-# This is the one list of check files.
+# This is the one list of check files and of agent-setup files.
 set -euo pipefail
 
 base=${1:?usage: scripts/checks-apart.sh <base>}
 
-# kind prints what path $1 is: check, ci or other. A check file holds a
+# kind prints what path $1 is: check, setup, ci or other. A check file holds a
 # check, a margin, an invariant or a span attribute a check reads, or runs
-# them.
+# them. A setup file is agent setup.
 kind() {
   # In a case pattern, * matches / too: internal/e2e/*.sql is every .sql
   # file under internal/e2e, at any depth.
@@ -55,6 +60,12 @@ kind() {
       scripts/checks-apart.sh | scripts/checks_apart_test.go) echo check ;;
     # The margins, and what the checks are.
     docs/testing.md) echo check ;;
+    # Agent setup: the list in CLAUDE.md's Workflow. Only the root
+    # CLAUDE.md; .claude/worktrees/ is local and ignored, so it never shows
+    # in a diff.
+    CLAUDE.md | .claude/rules/* | .claude/skills/* | .claude/hooks/* | \
+      .claude/settings.json | .github/pull_request_template.md | \
+      docs/ai-workflow.md) echo setup ;;
     .github/workflows/*) echo ci ;;
     *) echo other ;;
   esac
@@ -66,6 +77,7 @@ since=$(git merge-base "$base" HEAD 2>/dev/null) || {
 }
 
 checks=()
+setup=()
 others=()
 ci=()
 # Without rename detection, a file moved counts at its old path and its new.
@@ -73,6 +85,7 @@ ci=()
 while IFS= read -r -d '' path; do
   case $(kind "$path") in
     check) checks+=("$path") ;;
+    setup) setup+=("$path") ;;
     ci) ci+=("$path") ;;
     *) others+=("$path") ;;
   esac
@@ -89,6 +102,20 @@ if ((${#checks[@]} > 0 && ${#others[@]} > 0)); then
   echo
   echo "other files:"
   printf '  %s\n' "${others[@]}"
+  echo
+fi
+
+# Every file that isn't agent setup or CI counts against agent setup.
+if ((${#setup[@]} > 0 && ${#checks[@]} + ${#others[@]} > 0)); then
+  failed=1
+  echo "checks-apart: this change changes agent-setup files together with other files."
+  echo "Change the agent setup in a PR of its own (CLAUDE.md, \"Workflow\")."
+  echo
+  echo "agent-setup files:"
+  printf '  %s\n' "${setup[@]}"
+  echo
+  echo "other files:"
+  printf '  %s\n' "${checks[@]}" "${others[@]}"
   echo
 fi
 
