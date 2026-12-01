@@ -121,6 +121,56 @@ func TestEveryTenantAPICallHasASpan(t *testing.T) {
 	}
 }
 
+// TestCallIgnoresTheTenantsTraceContext checks R-83's vector: whatever trace
+// context a Tenant sends with a call, the call's span starts a new trace, and
+// is exported even when the Tenant's context says not to sample. The test
+// recorder samples as the services' provider does, by the parent's decision
+// when there is a parent, so a span that took the unsampled parent would not
+// be recorded.
+func TestCallIgnoresTheTenantsTraceContext(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	const tenantTrace = "4bf92f3577b34da6a3ce929d0e0e4736"
+	contexts := []struct {
+		name        string
+		traceparent string
+	}{
+		{name: "sampled", traceparent: "00-" + tenantTrace + "-00f067aa0ba902b7-01"},
+		{name: "not sampled", traceparent: "00-" + tenantTrace + "-00f067aa0ba902b7-00"},
+		{name: "none", traceparent: ""},
+	}
+	for _, tr := range transports {
+		for _, tc := range contexts {
+			t.Run(tr.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				// An API of its own, so that its spans are this call's only.
+				a := newAPI(t)
+				key := a.newTenant(t, "Acme")
+				c := createApplication("Customer A")
+				c.traceparent = tc.traceparent
+				tr.mustInvoke(t, a, key, c, nil)
+
+				calls := callSpans(a.spans, c.grpcMethod)
+				if len(calls) != 1 {
+					t.Fatalf("got %d exported CreateApplication spans, want 1", len(calls))
+				}
+				span := calls[0]
+				if span.Parent.IsValid() {
+					t.Errorf("call's span has parent %v, want none", span.Parent)
+				}
+				if got := span.Context.TraceID(); !got.IsValid() || got.String() == tenantTrace {
+					t.Errorf("call's span has trace ID %s, want a new trace", got)
+				}
+				if !span.Context.IsSampled() {
+					t.Errorf("call's span is not sampled, want it exported")
+				}
+			})
+		}
+	}
+}
+
 // callSpans returns the Tenant API call spans for method.
 func callSpans(r *telemetrytest.Recorder, method string) []telemetrytest.Span {
 	var spans []telemetrytest.Span

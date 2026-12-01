@@ -103,11 +103,17 @@ Why: spans leave Herald for the Collector and the telemetry store, which the Ten
 |---|---|---|---|
 | `http://127.0.0.1:1/webhooks?token=tok_9f2c41d7` | connection refused | the URL, with `tok_9f2c41d7` | why the connection failed, without `tok_9f2c41d7` |
 
-### R-83 · planned
+### R-83 · implemented
 
 A Tenant API call's span MUST start a new trace, whatever trace context the Tenant sends with the call.
 
 Why: a Tenant then can't choose Herald's trace IDs, join its own traces to Herald's, or turn Herald's sampling off.
+
+| Trace context sent, over gRPC or REST | Call's span parent | Call's span trace ID | Call's span exported |
+|---|---|---|---|
+| `traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01` (sampled) | none | not `4bf92f3577b34da6a3ce929d0e0e4736` | yes |
+| `traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00` (not sampled) | none | not `4bf92f3577b34da6a3ce929d0e0e4736` | yes |
+| none | none | a new one | yes |
 
 ### R-54 · implemented
 

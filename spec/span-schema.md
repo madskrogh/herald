@@ -10,7 +10,7 @@ Each span is one wide span: it carries everything known at that point, so a ques
 
 | Span | Service | Parent | Root | Links to | Why |
 |---|---|---|---|---|---|
-| `tenant_api.call` | herald-api | | always | | One call to the Tenant API, over gRPC or REST, is the root of the trace of any Message it creates ([R-51](observability.md#r-51--implemented)), whatever trace context the Tenant sends ([R-83](observability.md#r-83--planned)). |
+| `tenant_api.call` | herald-api | | always | | One call to the Tenant API, over gRPC or REST, is the root of the trace of any Message it creates ([R-51](observability.md#r-51--implemented)), whatever trace context the Tenant sends ([R-83](observability.md#r-83--implemented)). |
 | `handoff.batch` | herald-api | | always | `handoff` | A Batch holds Messages from many traces, so it can't have one parent; it starts a trace of its own and links to the handoff of each Message in it ([R-52](observability.md#r-52--implemented)). |
 | `handoff` | herald-api | `tenant_api.call` | may | | One Message in a Batch, in the Message's trace. A Message stored before Messages kept their trace context has none to continue, and starts a trace of its own. |
 | `store_deliveries` | herald-dispatcher | `handoff` | may | | A dispatcher storing one Message's Deliveries from a Batch, in the Message's trace. Each Delivery keeps its context, so that every Attempt for it is its child. A Message handed off without trace context starts a trace of its own. |
