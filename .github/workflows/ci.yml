@@ -37,7 +37,8 @@ jobs:
           install-only: true
 
       # sqlc and buf come from go.mod (`go tool`), so the version in every
-      # generated file's header is the one the module pins.
+      # generated file's header is the one the module pins, and buf's lint and
+      # breaking rules don't change under a PR.
 
       # Protos are compared with HEAD^1. On a PR, HEAD is the merge commit and
       # HEAD^1 the main it was made from; on main, merges are squashed, so
