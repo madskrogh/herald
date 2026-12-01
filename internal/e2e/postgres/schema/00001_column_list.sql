@@ -18,16 +18,3 @@ CREATE TABLE ingest.api_keys (
     tenant_id uuid  NOT NULL,
     key_hash  bytea NOT NULL
 );
-
-CREATE SCHEMA delivery;
-
-CREATE TABLE delivery.deliveries (
-    id          uuid NOT NULL,
-    message_id  uuid NOT NULL,
-    endpoint_id uuid NOT NULL,
-    state       text NOT NULL
-);
-
-CREATE TABLE delivery.attempts (
-    delivery_id uuid NOT NULL
-);

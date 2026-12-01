@@ -11,19 +11,6 @@ import (
 	"uuid"
 )
 
-const countAttempts = `-- name: CountAttempts :one
-SELECT count(*)::integer AS attempts
-FROM delivery.attempts
-WHERE delivery_id = $1
-`
-
-func (q *Queries) CountAttempts(ctx context.Context, deliveryID uuid.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, countAttempts, deliveryID)
-	var attempts int32
-	err := row.Scan(&attempts)
-	return attempts, err
-}
-
 const createAPIKey = `-- name: CreateAPIKey :exec
 INSERT INTO ingest.api_keys (tenant_id, key_hash)
 VALUES ($1, $2)
@@ -53,36 +40,4 @@ func (q *Queries) CreateTenant(ctx context.Context, name string) (uuid.UUID, err
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
-}
-
-const listMessageDeliveries = `-- name: ListMessageDeliveries :many
-SELECT id, message_id, endpoint_id, state
-FROM delivery.deliveries
-WHERE message_id = $1
-ORDER BY id
-`
-
-func (q *Queries) ListMessageDeliveries(ctx context.Context, messageID uuid.UUID) ([]DeliveryDelivery, error) {
-	rows, err := q.db.Query(ctx, listMessageDeliveries, messageID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DeliveryDelivery
-	for rows.Next() {
-		var i DeliveryDelivery
-		if err := rows.Scan(
-			&i.ID,
-			&i.MessageID,
-			&i.EndpointID,
-			&i.State,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
