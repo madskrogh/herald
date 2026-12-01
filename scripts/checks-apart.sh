@@ -60,8 +60,9 @@ kind() {
       scripts/checks-apart.sh | scripts/checks_apart_test.go) echo check ;;
     # The margins, and what the checks are.
     docs/testing.md) echo check ;;
-    # Agent setup, as CLAUDE.md lists it. Only the root CLAUDE.md; .claude/worktrees/ is local and ignored, so it never shows
-    # in a diff.
+    # Agent setup, as CLAUDE.md lists it. Only the root CLAUDE.md;
+    # .claude/worktrees/ is local and ignored, so it never shows in a
+    # diff.
     CLAUDE.md | .claude/rules/* | .claude/skills/* | .claude/hooks/* | \
       .claude/settings.json | .github/pull_request_template.md | \
       docs/ai-workflow.md) echo setup ;;
@@ -105,7 +106,9 @@ if ((${#checks[@]} > 0 && ${#others[@]} > 0)); then
 fi
 
 # Every file that isn't agent setup or CI counts against agent setup.
-if ((${#setup[@]} > 0 && ${#checks[@]} + ${#others[@]} > 0)); then
+# Joined first: an empty array's expansion fails under set -u in bash < 4.4.
+against=(${checks[@]+"${checks[@]}"} ${others[@]+"${others[@]}"})
+if ((${#setup[@]} > 0 && ${#against[@]} > 0)); then
   failed=1
   echo "checks-apart: this change changes agent-setup files together with other files."
   echo "Change the agent setup in a PR of its own (CLAUDE.md, \"Workflow\")."
@@ -114,7 +117,7 @@ if ((${#setup[@]} > 0 && ${#checks[@]} + ${#others[@]} > 0)); then
   printf '  %s\n' "${setup[@]}"
   echo
   echo "other files:"
-  printf '  %s\n' "${checks[@]}" "${others[@]}"
+  printf '  %s\n' "${against[@]}"
   echo
 fi
 
