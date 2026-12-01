@@ -1,6 +1,7 @@
 package scenario_test
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"testing"
@@ -657,6 +658,40 @@ func TestCheckSpansExcusesUnavailableListCallsOnlyInARestartPhase(t *testing.T) 
 			failed.Attributes["herald.error"] = "no dispatcher answered"
 			got := violations(scenario.CheckSpans(obs, append(spans, failed)))
 			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("violations (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestCheckSpansExcusesAFailedReadOnlyInARestartPhase checks that a
+// dispatcher that answers a list call that it couldn't read (R-129) leaves
+// no unexpected error in the phase that restarts it, and one outside it.
+func TestCheckSpansExcusesAFailedReadOnlyInARestartPhase(t *testing.T) {
+	t.Parallel()
+	for _, restart := range []bool{true, false} {
+		t.Run(fmt.Sprintf("restart phase: %v", restart), func(t *testing.T) {
+			t.Parallel()
+			obs, spans := spanRun()
+			if restart {
+				obs.Scenario.Phases[0].Fault = scenario.DispatcherRestarted
+				obs.Scenario.Phases[0].HeldEndpoint = "app-1/ep-2"
+			}
+			obs.PhaseWindows = []scenario.Window{{Start: edgeStart, End: edgeStart.Add(5 * time.Second)}}
+			call := clone(spans[slices.IndexFunc(spans, func(s e2e.Span) bool { return s.SpanID == "lc1" })], "lc9")
+			call.TraceID, call.StatusCode = "l9", "Error"
+			call.Attributes["herald.outcome"] = "Unavailable"
+			call.Attributes["herald.error"] = "no dispatcher answered"
+			read := clone(spans[slices.IndexFunc(spans, func(s e2e.Span) bool { return s.SpanID == "lr1" })], "lr9")
+			read.TraceID, read.ParentSpanID, read.StatusCode = "l9", "lc9", "Error"
+			read.Attributes["herald.outcome"] = "failed"
+			read.Attributes["herald.error"] = "read deliveries: shutting down"
+			var want []violation
+			if !restart {
+				want = []violation{{"error", "read_deliveries span lr9"}, {"error", "tenant_api.call span lc9"}}
+			}
+			got := violations(scenario.CheckSpans(obs, append(spans, call, read)))
+			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("violations (-want +got):\n%s", diff)
 			}
 		})

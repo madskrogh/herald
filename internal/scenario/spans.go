@@ -416,6 +416,10 @@ func (c *spanCheck) expected(s e2e.Span) bool {
 		// A dispatcher that is restarting doesn't answer the calls that
 		// read from it (R-129).
 		return isReadCall(s) && s.Attributes[attrOutcome] == outcomeUnavailable && c.inRestartPhase(s.Start)
+	case spanReadDeliveries, spanReadAttempts:
+		// A dispatcher that answers that it couldn't read, as one
+		// restarting may (R-129).
+		return s.Attributes[attrOutcome] == outcomeFailed && c.inRestartPhase(s.Start)
 	case spanAttempt:
 		fault := c.faults[s.Attributes[attrMessageID]]
 		switch s.Attributes[attrOutcome] {
