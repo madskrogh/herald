@@ -115,6 +115,18 @@ Why: a Tenant then can't choose Herald's trace IDs, join its own traces to Heral
 | `traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00` (not sampled) | none | not `4bf92f3577b34da6a3ce929d0e0e4736` | yes |
 | none | none | a new one | yes |
 
+### R-130 · implemented
+
+Each list Deliveries and list Attempts call MUST have a `read_deliveries` or `read_attempts` span from the dispatcher that answered it, a child of the call's `tenant_api.call` span.
+
+Why: a call that reads from the dispatchers is slow or fails on one side or the other, and the trace shows which. The call's span is a root ([R-83](#r-83--implemented)), so the dispatcher continues the trace of the call, not the Tenant's. A call that fails before a dispatcher gets its request, such as one for a Message that isn't the Tenant's or one no dispatcher answers, has no read span.
+
+| Span | Service | Parent |
+|---|---|---|
+| `tenant_api.call` | herald-api | none |
+| `read_deliveries` | herald-dispatcher | `tenant_api.call` |
+| `read_attempts` | herald-dispatcher | `tenant_api.call` |
+
 ### R-54 · implemented
 
 When `HERALD_OTLP_URL` is set, each service MUST export its spans over OTLP/HTTP to it. When it isn't, each service MUST export nothing, and still store each Message's and Delivery's trace context.

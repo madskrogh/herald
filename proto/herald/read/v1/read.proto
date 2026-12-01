@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+// Package herald.read.v1 is the contract between herald-api and
+// herald-dispatcher for reading a Delivery's state and its Attempts (ADR
+// 0002). herald-api asks the Tenant API's Delivery calls of the dispatchers
+// as NATS requests to their queue group, and a dispatcher answers from the
+// delivery schema, which only the dispatchers read.
+//
+// The package is internal: it is never exposed through the Tenant API.
+// herald-api and herald-dispatcher versions run side by side during a
+// rollout, so every change must stay wire-compatible, which buf breaking
+// checks on every PR.
+//
+// IDs are UUIDs in their canonical text form: lowercase hex with hyphens, as
+// in 0190a5e4-7b2c-7d3e-9f40-1a2b3c4d5e6f.
+package herald.read.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ListDeliveriesRequest asks for the Deliveries of one Message, in ascending
+// ID order. The request carries the traceparent of the Tenant API call in its
+// NATS headers, so the dispatcher's span is a child of the call's.
+message ListDeliveriesRequest {
+  // The Tenant that asks. A dispatcher returns only Deliveries of this
+  // Tenant's Messages.
+  string tenant_id = 1;
+  string message_id = 2;
+  // The ID of the last Delivery of the page before, or empty for the first
+  // page. The reply holds the Deliveries with a greater ID.
+  string after = 3;
+  // The most Deliveries the reply holds.
+  int32 limit = 4;
+}
+
+// ListDeliveriesReply is a dispatcher's answer to a ListDeliveriesRequest.
+//
+// The reader treats the read as done only when read is true. Any other
+// reply, including an empty one or one from a newer dispatcher that it can't
+// fully read, means the Deliveries weren't read.
+message ListDeliveriesReply {
+  // True once the Deliveries were read: the reply holds them, none if the
+  // dispatcher has none for the Message.
+  bool read = 1;
+  // Why the Deliveries weren't read, for herald-api's logs. Empty when read
+  // is true.
+  string error = 2;
+  repeated Delivery deliveries = 3;
+}
+
+// Delivery is one Message on its way to one Endpoint.
+message Delivery {
+  string id = 1;
+  string message_id = 2;
+  string endpoint_id = 3;
+  // One of "pending", "succeeded" and "failed".
+  string state = 4;
+}
+
+// ListAttemptsRequest asks for the Attempts recorded for one Delivery,
+// oldest first: by replay, then by number. The request carries the
+// traceparent of the Tenant API call in its NATS headers.
+message ListAttemptsRequest {
+  // The Tenant that asks. A dispatcher answers as for a Delivery that
+  // doesn't exist when the Delivery's Message isn't this Tenant's.
+  string tenant_id = 1;
+  string delivery_id = 2;
+  // The reply starts at the first Attempt whose replay and number are at
+  // least these, in that order. Both are 0 for the first page.
+  int32 from_replay = 3;
+  int32 from_number = 4;
+  // The most Attempts the reply holds.
+  int32 limit = 5;
+}
+
+// ListAttemptsReply is a dispatcher's answer to a ListAttemptsRequest. As
+// with ListDeliveriesReply, the Attempts were read only when read or
+// not_found is true.
+message ListAttemptsReply {
+  // True once the Attempts were read: the reply holds them, none if the
+  // Delivery has none recorded.
+  bool read = 1;
+  // True when the Delivery doesn't exist, or its Message isn't the Tenant's.
+  bool not_found = 2;
+  // Why the Attempts weren't read, for herald-api's logs. Empty otherwise.
+  string error = 3;
+  repeated Attempt attempts = 4;
+}
+
+// Attempt is one recorded Attempt.
+message Attempt {
+  // 0 for the original schedule.
+  int32 replay = 1;
+  // Counted from 1 within the replay.
+  int32 number = 2;
+  google.protobuf.Timestamp started_at = 3;
+  // 0 when there was no response.
+  int32 status_code = 4;
+  int64 latency_ms = 5;
+  // The start of the response body, as the Endpoint sent it.
+  bytes response_body = 6;
+  // Why there was no response; empty when there was one.
+  string error = 7;
+}

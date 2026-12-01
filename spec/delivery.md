@@ -185,7 +185,7 @@ Why: once the retry schedule has run out, the Endpoint is unlikely to recover on
 
 A Delivery's state MUST be `pending` from when it is stored until it becomes `succeeded` or `failed`, and MUST NOT change after that.
 
-Why: a Tenant (through the Delivery API, M3) and an operator read one of three states, and a final state is final.
+Why: a Tenant (through the Delivery API, [R-126](tenant-api.md#r-126--implemented)) and an operator read one of three states, and a final state is final.
 
 | After | State |
 |---|---|
@@ -210,7 +210,7 @@ Why: a replay may come after a rotation has expired the secrets the Delivery was
 
 Herald MUST keep every Attempt it records for a Delivery, with its number (counted from 1), its status code (`0` when there was no response), its latency, the start of the response body, up to `response-body-kept`, and, when there was no response, the error that prevented one.
 
-Why: the Attempt history is how a Tenant (through the Delivery API, M3) and a developer find out why a Delivery failed. With a response, its status and body say why; without one, only the error does.
+Why: the Attempt history is how a Tenant (through the Delivery API, [R-127](tenant-api.md#r-127--implemented)) and a developer find out why a Delivery failed. With a response, its status and body say why; without one, only the error does.
 
 | Endpoint's answer | Status code kept | Body kept | Error kept |
 |---|---|---|---|

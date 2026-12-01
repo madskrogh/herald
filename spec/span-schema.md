@@ -14,6 +14,8 @@ Each span is one wide span: it carries everything known at that point, so a ques
 | `handoff.batch` | herald-api | | always | `handoff` | A Batch holds Messages from many traces, so it can't have one parent; it starts a trace of its own and links to the handoff of each Message in it ([R-52](observability.md#r-52--implemented)). |
 | `handoff` | herald-api | `tenant_api.call` | may | | One Message in a Batch, in the Message's trace. A Message stored before Messages kept their trace context has none to continue, and starts a trace of its own. |
 | `store_deliveries` | herald-dispatcher | `handoff` | may | | A dispatcher storing one Message's Deliveries from a Batch, in the Message's trace. Each Delivery keeps its context, so that every Attempt for it is its child. A Message handed off without trace context starts a trace of its own. |
+| `read_deliveries` | herald-dispatcher | `tenant_api.call` | may | | A dispatcher reading a Message's Deliveries for a list Deliveries call ([R-130](observability.md#r-130--implemented)), in the call's trace, so a slow or failing read shows which side it was on. |
+| `read_attempts` | herald-dispatcher | `tenant_api.call` | may | | A dispatcher reading a Delivery's Attempts for a list Attempts call, in the call's trace. |
 | `attempt` | herald-dispatcher | `store_deliveries` | may | | One Attempt, a child of the span that stored its Delivery, however much later and on whichever dispatcher it runs. A Delivery stored before Deliveries kept their trace context starts a trace of its own for each Attempt. |
 
 ## Attributes
@@ -47,6 +49,8 @@ A span carries exactly these attributes.
 | `handoff.batch` | `herald.batch_size`, `herald.outcome`, `herald.error` | A Batch holds Messages of many Tenants, so it carries none of their IDs; its links lead to them. |
 | `handoff` | `herald.tenant_id`, `herald.application_id`, `herald.message_id`, `herald.batch_size`, `herald.delivery_count`, `herald.outcome`, `herald.error` | All the relay knows of a Message and its Batch. |
 | `store_deliveries` | `herald.tenant_id`, `herald.application_id`, `herald.message_id`, `herald.batch_size`, `herald.delivery_count`, `herald.outcome`, `herald.error` | All the dispatcher knows of a Message and its Batch when it stores the Deliveries. |
+| `read_deliveries` | `herald.tenant_id`, `herald.message_id`, `herald.outcome`, `herald.error` | All a dispatcher knows of a request for a Message's Deliveries. |
+| `read_attempts` | `herald.tenant_id`, `herald.delivery_id`, `herald.outcome`, `herald.error` | All a dispatcher knows of a request for a Delivery's Attempts. |
 | `attempt` | `herald.tenant_id`, `herald.application_id`, `herald.endpoint_id`, `herald.message_id`, `herald.delivery_id`, `herald.attempt`, `herald.outcome`, `herald.status_code`, `herald.latency_ms`, `herald.lateness_ms`, `herald.error` | All a worker knows of an Attempt, its Delivery and its Message. |
 
 ## Outcomes
@@ -79,6 +83,11 @@ The values `herald.outcome` takes on each span.
 | `handoff` | `failed` | The round failed, and the Message stays in the Outbox. |
 | `store_deliveries` | `stored` | The Message's Deliveries were stored. |
 | `store_deliveries` | `failed` | The Batch was not stored, and the error says why. |
+| `read_deliveries` | `read` | The Deliveries were read and returned, none if the Message has none stored. |
+| `read_deliveries` | `failed` | The read failed, and the error says why. |
+| `read_attempts` | `read` | The Attempts were read and returned. |
+| `read_attempts` | `not_found` | The Delivery doesn't exist, or isn't one of the Tenant's. |
+| `read_attempts` | `failed` | The read failed, and the error says why. |
 | `attempt` | `succeeded` | The Delivery's state after the Attempt, so Attempts are counted by what they did to their Delivery. |
 | `attempt` | `pending` | The Delivery's state after the Attempt: it will be retried. |
 | `attempt` | `failed` | The Delivery's state after the Attempt: its retry schedule ran out. |

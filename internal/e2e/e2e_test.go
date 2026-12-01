@@ -5,12 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -286,6 +288,51 @@ func TestDeliveryFailsWhenTheRetryScheduleRunsOut(t *testing.T) {
 	checkSigned(t, attempts, messageID, payload)
 }
 
+// TestDeliveryAPIShowsWhyADeliveryFailed reads a failed Delivery's Attempts
+// through the Tenant API: the start of the response body of an Endpoint's
+// 500, and the error when there was no response (R-16, R-127).
+func TestDeliveryAPIShowsWhyADeliveryFailed(t *testing.T) {
+	t.Parallel()
+	ctx, tenant, app := setup(t)
+	tenantBody := strings.Repeat("e", 10<<10)
+	// Answers its first Attempt with a 500 and a 10 KiB body, and resets the
+	// connection of its second: no response, so an error. It answers the
+	// rest with 200.
+	ep := stack.Endpoints.NewEndpoint(func(_ context.Context, a endpointtest.Attempt) endpointtest.Answer {
+		switch a.Number {
+		case 1:
+			return endpointtest.Answer{Status: http.StatusInternalServerError, Body: []byte(tenantBody)}
+		case 2:
+			return endpointtest.Answer{Kind: endpointtest.AnswerReset}
+		}
+		return endpointtest.Status(http.StatusOK)
+	})
+	createEndpoint(ctx, t, tenant, app, ep)
+	messageID := sendMessage(ctx, t, tenant, app, `{"invoice": 42}`, "")
+
+	deliveries := waitOneDeliveryAPI(ctx, t, tenant, messageID, e2e.StateSucceeded)
+	attempts, err := tenant.WaitAttempts(ctx, deliveries[0].ID, 3)
+	if err != nil {
+		t.Fatalf("WaitAttempts: %v", err)
+	}
+	if len(attempts) != 3 {
+		t.Fatalf("%d Attempts, want 3: %+v", len(attempts), attempts)
+	}
+	first, second, third := attempts[0], attempts[1], attempts[2]
+	if first.Replay != 0 || first.Number != 1 || first.StatusCode != http.StatusInternalServerError || first.Error != "" {
+		t.Errorf("Attempt 1 = %+v, want replay 0, number 1, status 500, no error", first)
+	}
+	if want := tenantBody[:4<<10]; first.ResponseBody != want {
+		t.Errorf("Attempt 1 response body is %d bytes, want the first 4096 of the 10 KiB the Endpoint sent", len(first.ResponseBody))
+	}
+	if second.Number != 2 || second.StatusCode != 0 || second.Error == "" || second.ResponseBody != "" {
+		t.Errorf("Attempt 2 = %+v, want number 2, status 0, an error and no body", second)
+	}
+	if third.Number != 3 || third.StatusCode != http.StatusOK {
+		t.Errorf("Attempt 3 = %+v, want number 3, status 200", third)
+	}
+}
+
 func TestRepeatedIdempotencyKeyMakesOneDelivery(t *testing.T) {
 	t.Parallel()
 	ctx, tenant, app := setup(t)
@@ -429,4 +476,27 @@ func waitOneDelivery(ctx context.Context, t *testing.T, messageID string, want e
 	if diff := cmp.Diff([]e2e.DeliveryState{want}, got); diff != "" {
 		t.Errorf("Message %s: Delivery states (-want +got):\n%s", messageID, diff)
 	}
+}
+
+// waitOneDeliveryAPI is waitOneDelivery through the Tenant API: it waits
+// until the Message has Deliveries and none is pending, and checks that it
+// has one, in state want.
+func waitOneDeliveryAPI(ctx context.Context, t *testing.T, tenant *e2e.Tenant, messageID string, want e2e.DeliveryState) []e2e.Delivery {
+	t.Helper()
+	id, err := uuid.Parse(messageID)
+	if err != nil {
+		t.Fatalf("message ID %q: %v", messageID, err)
+	}
+	deliveries, err := tenant.WaitFinishedDeliveries(ctx, id)
+	if err != nil {
+		t.Fatalf("WaitFinishedDeliveries: %v", err)
+	}
+	var got []e2e.DeliveryState
+	for _, d := range deliveries {
+		got = append(got, d.State)
+	}
+	if diff := cmp.Diff([]e2e.DeliveryState{want}, got); diff != "" {
+		t.Errorf("Message %s: Delivery states through the API (-want +got):\n%s", messageID, diff)
+	}
+	return deliveries
 }

@@ -32,7 +32,7 @@ Why: a copy of the database, or a look at it, doesn't give anyone a key that cal
 
 ### R-23 · implemented
 
-When a call names an Application, Endpoint or Message of another Tenant, Herald MUST answer as if it doesn't exist: `NOT_FOUND` / `404`, never `PERMISSION_DENIED`.
+When a call names an Application, Endpoint, Message or Delivery of another Tenant, Herald MUST answer as if it doesn't exist: `NOT_FOUND` / `404`, never `PERMISSION_DENIED`.
 
 Why: an answer that differs would tell a Tenant which IDs exist under other Tenants.
 
@@ -46,6 +46,10 @@ Why: an answer that differs would tell a Tenant which IDs exist under other Tena
 | get a Message of Tenant B | `NOT_FOUND` / `404` |
 | get a Message that doesn't exist | `NOT_FOUND` / `404` |
 | list the Messages of an Application of Tenant B | `NOT_FOUND` / `404` |
+| list the Deliveries of a Message of Tenant B | `NOT_FOUND` / `404` |
+| list the Deliveries of a Message that doesn't exist | `NOT_FOUND` / `404` |
+| list the Attempts of a Delivery of Tenant B | `NOT_FOUND` / `404` |
+| list the Attempts of a Delivery that doesn't exist | `NOT_FOUND` / `404` |
 
 ### R-24 · implemented
 
@@ -429,3 +433,60 @@ Why: a page holds up to `max-page-size` Messages of up to `max-payload` each, so
 | get Message | `{"invoice": 42}` |
 | list Messages | (empty) |
 | create Message | `{"invoice": 42}` |
+
+## Deliveries
+
+### R-126 · implemented
+
+A list Deliveries call MUST return the Deliveries of one of the Tenant's Messages, in ascending ID order, each with its ID, its Message's ID, its Endpoint's ID and its `state`: exactly one of the strings `pending`, `succeeded` and `failed`, in lowercase, over REST and gRPC alike. It pages as every list call does (R-24, R-62, R-63, R-25).
+
+Why: a Tenant looking for why a webhook didn't arrive starts from the Message ID the create call returned, and wants to see, for each Endpoint, whether it got the webhook ([R-13](delivery.md)). The states are the glossary's terms, the same over every protocol, so how the API is built never shows in what it returns. A Message has Deliveries once it is handed off ([R-121](#r-121--implemented)): until then, while it waits in the Outbox, the list is empty.
+
+| Message | Deliveries listed |
+|---|---|
+| handed off, with two Endpoints whose filter matches, one answering `200` and one `500` eight times | two: one `succeeded`, one `failed` |
+| handed off, with an Endpoint whose Attempts are yet to finish | one, `pending` |
+| handed off, with no Endpoint whose filter matches | none |
+| in the Outbox | none |
+
+### R-127 · implemented
+
+A list Attempts call MUST return the Attempts Herald recorded for one of the Tenant's Deliveries, oldest first: each with its `replay` (`0` for the original schedule), its `number` (counted from 1 within its replay), its start time, its `status_code` (`0` when there was no response), its `latency_ms`, its `response_body` and its `error`. It pages as every list call does (R-24, R-62, R-63, R-25).
+
+Why: the Attempt history is how a Tenant finds out why a Delivery failed ([R-16](delivery.md)). Every Attempt carries its `replay` from the start, so replaying a Delivery later adds Attempts without changing what a client reads ([R-27](#r-27--implemented)). `error` is empty when the Endpoint responded.
+
+| Endpoint's answer | `status_code` | `response_body` | `error` |
+|---|---|---|---|
+| `500` with a 10 KiB body | `500` | its first 4 KiB | (empty) |
+| `200` with an empty body | `200` | (empty) | (empty) |
+| connection refused | `0` | (empty) | says the connection was refused |
+
+| Attempts recorded | Listed |
+|---|---|
+| Attempt 1 fails, Attempt 2 succeeds | `replay` 0 `number` 1, then `replay` 0 `number` 2 |
+
+### R-128 · implemented
+
+A response body an Attempt kept MUST be returned as text in which each run of bytes that aren't valid UTF-8 is replaced by one U+FFFD, and every valid character is unchanged.
+
+Why: most Endpoints answer with text, and the field is for a Tenant to read why a Delivery failed, so it is a string, readable over REST and gRPC without decoding it. A body that isn't valid UTF-8, such as binary, or text cut in the middle of a character at `response-body-kept`, comes back altered: the exact bytes can't be recovered through the API (decided in #169).
+
+| Body Herald kept | `response_body` |
+|---|---|
+| `{"error": "limit"}` | `{"error": "limit"}` |
+| `é`, cut after its first byte | `�` |
+| the bytes `0x61 0xFF 0x62` | `a�b` |
+| the bytes `0x61 0xFF 0xFE 0x62` | `a�b` |
+
+### R-129 · implemented
+
+When no dispatcher answers a list Deliveries or list Attempts call within `read-timeout`, or one answers that it couldn't read, the call MUST fail with `UNAVAILABLE` / `503`, and return no Deliveries or Attempts.
+
+Why: Deliveries and their Attempts are stored by the dispatchers, which are the only readers of them ([ADR 0002](../docs/adr/0002-two-services-outbox-nats-handoff.md)), so with none to answer there is no state to show. A list of Deliveries without their state would be a half answer that a client could misread. The Message calls (R-120, R-123) don't depend on the dispatchers, and still work. A Tenant can retry the call.
+
+| Dispatchers | Call | Result |
+|---|---|---|
+| none running | list Deliveries of the Tenant's Message | `UNAVAILABLE` / `503` |
+| none running | list Attempts of a Delivery | `UNAVAILABLE` / `503` |
+| none running | get Message | the Message |
+| none running | list Deliveries of a Message of Tenant B | `NOT_FOUND` / `404` |
