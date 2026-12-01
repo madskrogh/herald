@@ -185,10 +185,10 @@ func (w statusOverride) WriteHeader(int) {
 
 // statusErrors is a gRPC interceptor that turns the errors the services
 // return into gRPC status errors. Errors that are already status errors are
-// the caller's, and pass through. ingest.ErrNotFound and deliveryread.ErrNotFound become NotFound,
-// deliveryread.ErrUnavailable becomes Unavailable, and
-// ingest.ErrTooManyEndpoints and ingest.ErrIdempotencyKeyReused become
-// FailedPrecondition. Any other error
+// the caller's, and pass through. ingest.ErrNotFound and
+// deliveryread.ErrNotFound become NotFound, deliveryread.ErrUnavailable
+// becomes Unavailable, and ingest.ErrTooManyEndpoints and
+// ingest.ErrIdempotencyKeyReused become FailedPrecondition. Any other error
 // is Herald's own: it is logged, and the caller sees only Internal. None
 // passes on the error's message, which is written for Herald's logs and may
 // reveal internals.

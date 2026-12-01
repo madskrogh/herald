@@ -66,7 +66,7 @@ func (r *Reader) Subscribe(ctx context.Context, nc *nats.Conn, subjects delivery
 	}
 	if err := nc.Flush(); err != nil {
 		unsubscribe()
-		return nil, fmt.Errorf("subscribe to %s: %w", subjects.Deliveries, err)
+		return nil, fmt.Errorf("flush subscriptions to %s and %s: %w", subjects.Deliveries, subjects.Attempts, err)
 	}
 	return subs, nil
 }
