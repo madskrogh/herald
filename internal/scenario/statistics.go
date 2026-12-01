@@ -60,7 +60,13 @@ func NewStatistics(obs Observations, spans []e2e.Span) Statistics {
 	samples := map[string][]int64{}
 	for _, s := range c.spans {
 		outcome := s.Attributes[attrOutcome]
+		_, isRead := readSpans[s.Attributes[attrRPCMethod]]
 		switch {
+		// The harness polls the list calls until the Deliveries finish, so
+		// how many it makes, and how many read spans they have, depends on
+		// the machine.
+		case s.Name == spanReadDeliveries, s.Name == spanReadAttempts, s.Name == spanTenantAPICall && isRead:
+			continue
 		case s.Name == spanTenantAPICall:
 			st.Counts[s.Name+" "+s.Attributes[attrRPCMethod]+" "+outcome]++
 			continue

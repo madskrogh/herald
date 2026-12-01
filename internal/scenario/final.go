@@ -38,11 +38,10 @@ type MessageStatus struct {
 }
 
 // finalState reads where a finished run left its Messages and Deliveries:
-// the Messages of each of its Applications through the Tenant API, and
-// their Deliveries from Postgres. The run's Tenant is new and creates every
-// Application itself, so its Applications' Messages are every Message it
-// has.
-func finalState(ctx context.Context, stack *e2e.Stack, obs Observations) (FinalState, error) {
+// the Messages of each of its Applications, and their Deliveries, through
+// the Tenant API. The run's Tenant is new and creates every Application
+// itself, so its Applications' Messages are every Message it has.
+func finalState(ctx context.Context, obs Observations) (FinalState, error) {
 	var state FinalState
 	for _, name := range slices.Sorted(maps.Keys(obs.ApplicationIDs)) {
 		messages, err := obs.Tenant.ListMessages(ctx, obs.ApplicationIDs[name], 0)
@@ -65,9 +64,11 @@ func finalState(ctx context.Context, stack *e2e.Stack, obs Observations) (FinalS
 			continue
 		}
 		read[m.ID] = true
-		deliveries, err := stack.MessageDeliveries(ctx, m.ID)
+		deliveries, err := retryUnavailable(ctx, readInterval, func() ([]e2e.Delivery, error) {
+			return obs.Tenant.ListDeliveries(ctx, m.ID)
+		})
 		if err != nil {
-			return FinalState{}, err
+			return FinalState{}, fmt.Errorf("list the deliveries of message %s: %w", m.ID, err)
 		}
 		state.Deliveries = append(state.Deliveries, deliveries...)
 	}
@@ -93,7 +94,7 @@ func CheckFinalState(obs Observations, state FinalState) []Violation {
 	add, nothing := e.add, e.nothingToCheck
 
 	if len(state.Deliveries) == 0 {
-		nothing(ruleFinalState, "Deliveries in Postgres")
+		nothing(ruleFinalState, "Deliveries listed by the Tenant API")
 	}
 	for _, d := range state.Deliveries {
 		k := deliveryKey{e.names[d.MessageID], obs.EndpointIDs[d.EndpointID]}

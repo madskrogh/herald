@@ -14,7 +14,7 @@ import (
 
 // finalRun returns edgeRun with a third Message, m003, sent again with
 // m001's Idempotency-Key, and the final state that run leaves: its
-// Messages as the Tenant API lists them, and its Deliveries in Postgres.
+// Messages as the Tenant API lists them, and its Deliveries as the Delivery API lists them.
 func finalRun() (scenario.Observations, scenario.FinalState) {
 	obs := edgeRun()
 	m1 := &obs.Scenario.Phases[0].Messages[0]

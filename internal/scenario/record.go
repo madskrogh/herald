@@ -38,6 +38,15 @@ type Observations struct {
 	Recorded map[uuid.UUID]int
 	// Attempts are every Attempt the Endpoints received.
 	Attempts []endpointtest.Attempt
+	// PhaseWindows holds when each phase of the Scenario ran, from its
+	// first Message sent to its Deliveries finished, in the order of the
+	// phases.
+	PhaseWindows []Window
+}
+
+// Window is a span of time, from Start to End.
+type Window struct {
+	Start, End time.Time
 }
 
 // Sent is what the Tenant API answered to a Message.

@@ -28,7 +28,7 @@ func spanRun() (scenario.Observations, []e2e.Span) {
 	at := func(ms int) time.Time { return edgeStart.Add(time.Duration(ms) * time.Millisecond) }
 	span := func(trace, id, parent, name string, start int, attrs map[string]string) e2e.Span {
 		service := "herald-api"
-		if name == "store_deliveries" || name == "attempt" {
+		if name == "store_deliveries" || name == "attempt" || name == "read_deliveries" || name == "read_attempts" {
 			service = "herald-dispatcher"
 		}
 		s := e2e.Span{
@@ -83,6 +83,26 @@ func spanRun() (scenario.Observations, []e2e.Span) {
 		}
 		return s
 	}
+	// listCall is the harness's call to list the Deliveries of a Message or
+	// the Attempts of a Delivery, and read is the dispatcher's span in it.
+	listCall := func(trace, id, method string, start int) e2e.Span {
+		return span(trace, id, "", "tenant_api.call", start, map[string]string{
+			"rpc.method":     "/herald.tenant.v1.DeliveryService/" + method,
+			"herald.outcome": "OK",
+		})
+	}
+	readDeliveries := func(trace, id, parent string, start int, message string) e2e.Span {
+		return span(trace, id, parent, "read_deliveries", start, map[string]string{
+			"herald.message_id": message,
+			"herald.outcome":    "read",
+		})
+	}
+	readAttempts := func(trace, id, parent string, start int, delivery string) e2e.Span {
+		return span(trace, id, parent, "read_attempts", start, map[string]string{
+			"herald.delivery_id": delivery,
+			"herald.outcome":     "read",
+		})
+	}
 	m1, m2 := edgeM1.String(), edgeM2.String()
 	ep1, ep2 := edgeEP1.String(), edgeEP2.String()
 	const answered500 = "the Endpoint answered 500 Internal Server Error"
@@ -103,6 +123,18 @@ func spanRun() (scenario.Observations, []e2e.Span) {
 		attempt("t2", "a5", "s2", 1550, m2, ep2, edgeD22.String(), 3, 200, "succeeded", ""),
 		call("t3", "c3", 200),
 		batch,
+		// The harness lists each Message's Deliveries and each Delivery's
+		// Attempts.
+		listCall("l1", "lc1", "ListDeliveries", 2000),
+		readDeliveries("l1", "lr1", "lc1", 2001, m1),
+		listCall("l2", "lc2", "ListDeliveries", 2010),
+		readDeliveries("l2", "lr2", "lc2", 2011, m2),
+		listCall("l3", "lc3", "ListAttempts", 2020),
+		readAttempts("l3", "lr3", "lc3", 2021, edgeD11.String()),
+		listCall("l4", "lc4", "ListAttempts", 2030),
+		readAttempts("l4", "lr4", "lc4", 2031, edgeD21.String()),
+		listCall("l5", "lc5", "ListAttempts", 2040),
+		readAttempts("l5", "lr5", "lc5", 2041, edgeD22.String()),
 	}
 }
 
@@ -122,6 +154,11 @@ func TestCheckSpansNamesWhatBroke(t *testing.T) {
 	byID := func(spans []e2e.Span, id string) *e2e.Span {
 		i := slices.IndexFunc(spans, func(s e2e.Span) bool { return s.SpanID == id })
 		return &spans[i]
+	}
+	unavailable := func(s *e2e.Span) {
+		s.StatusCode = "Error"
+		s.Attributes["herald.outcome"] = "Unavailable"
+		s.Attributes["herald.error"] = "no dispatcher answered"
 	}
 	tests := []struct {
 		name    string
@@ -275,6 +312,52 @@ func TestCheckSpansNamesWhatBroke(t *testing.T) {
 				return spans
 			},
 			want: []violation{{"error", "tenant_api.call span c3"}},
+		},
+		{
+			name: "a list Deliveries call with no read span",
+			breakIt: func(_ *scenario.Observations, spans []e2e.Span) []e2e.Span {
+				return slices.DeleteFunc(spans, func(s e2e.Span) bool { return s.SpanID == "lr1" })
+			},
+			want: []violation{{"trace", "m001"}, {"trace", "tenant_api.call span lc1"}},
+		},
+		{
+			name: "a list Attempts call with no read span",
+			breakIt: func(_ *scenario.Observations, spans []e2e.Span) []e2e.Span {
+				return slices.DeleteFunc(spans, func(s e2e.Span) bool { return s.SpanID == "lr5" })
+			},
+			want: []violation{{"trace", "m002"}, {"trace", "tenant_api.call span lc5"}},
+		},
+		{
+			name: "a read span that is a child of the other kind of call",
+			breakIt: func(_ *scenario.Observations, spans []e2e.Span) []e2e.Span {
+				byID(spans, "lr3").Name = "read_deliveries"
+				return spans
+			},
+			want: []violation{{"trace", "m001"}, {"trace", "tenant_api.call span lc3"}, {"schema", "read_deliveries span lr3"}},
+		},
+		{
+			name: "no call that lists a Message's Deliveries",
+			breakIt: func(_ *scenario.Observations, spans []e2e.Span) []e2e.Span {
+				return slices.DeleteFunc(spans, func(s e2e.Span) bool { return s.TraceID == "l2" })
+			},
+			want: []violation{{"trace", "m002"}},
+		},
+		{
+			name: "no call that lists a Delivery's Attempts",
+			breakIt: func(_ *scenario.Observations, spans []e2e.Span) []e2e.Span {
+				return slices.DeleteFunc(spans, func(s e2e.Span) bool { return s.TraceID == "l4" })
+			},
+			want: []violation{{"trace", "m002"}},
+		},
+		{
+			name: "a list call the dispatchers couldn't answer, in a phase without a restart",
+			breakIt: func(_ *scenario.Observations, spans []e2e.Span) []e2e.Span {
+				failed := clone(*byID(spans, "lc1"), "lc9")
+				failed.TraceID = "l9"
+				unavailable(&failed)
+				return append(spans, failed)
+			},
+			want: []violation{{"error", "tenant_api.call span lc9"}},
 		},
 		{
 			name: "a stalled handoff",
@@ -540,5 +623,42 @@ func TestCheckSpansFailsOnNothingToCheck(t *testing.T) {
 		if !got[rule] {
 			t.Errorf("no violation of %q on a run with no spans", rule)
 		}
+	}
+}
+
+// TestCheckSpansExcusesUnavailableListCallsOnlyInARestartPhase checks that
+// a list call a restarting dispatcher couldn't answer is no unexpected
+// error while the phase that restarts it runs, and is one after it.
+func TestCheckSpansExcusesUnavailableListCallsOnlyInARestartPhase(t *testing.T) {
+	t.Parallel()
+	phaseStart := edgeStart
+	phaseEnd := edgeStart.Add(5 * time.Second)
+	tests := []struct {
+		name string
+		at   time.Duration
+		want []violation
+	}{
+		{"during the phase", 3 * time.Second, nil},
+		{"after the phase", 6 * time.Second, []violation{{"error", "tenant_api.call span lc9"}}},
+		{"before the phase", -time.Second, []violation{{"error", "tenant_api.call span lc9"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			obs, spans := spanRun()
+			obs.Scenario.Phases[0].Fault = scenario.DispatcherRestarted
+			obs.Scenario.Phases[0].HeldEndpoint = "app-1/ep-2"
+			obs.PhaseWindows = []scenario.Window{{Start: phaseStart, End: phaseEnd}}
+			failed := clone(spans[slices.IndexFunc(spans, func(s e2e.Span) bool { return s.SpanID == "lc1" })], "lc9")
+			failed.TraceID = "l9"
+			failed.Start, failed.End = edgeStart.Add(tt.at), edgeStart.Add(tt.at+10*time.Millisecond)
+			failed.StatusCode = "Error"
+			failed.Attributes["herald.outcome"] = "Unavailable"
+			failed.Attributes["herald.error"] = "no dispatcher answered"
+			got := violations(scenario.CheckSpans(obs, append(spans, failed)))
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("violations (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
