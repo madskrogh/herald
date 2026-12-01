@@ -90,9 +90,12 @@ func (r *Reader) answer(ctx context.Context, m *nats.Msg, handle func(context.Co
 	}
 }
 
-// maxReadLimit is the most results a request may ask for: a bound on what one
-// reply holds, well above the Tenant API's largest page.
-const maxReadLimit = 1000
+// maxReadLimit is the most results a request may ask for, so that no request
+// reads without bound. herald-api asks for one more than the Tenant API's
+// largest page, 101; twice that keeps a reply of Attempts, each with up to
+// `response-body-kept` of response body, under NATS' 1 MB maximum message
+// size.
+const maxReadLimit = 202
 
 // listDeliveries reads the Deliveries a ListDeliveriesRequest asks for. A
 // request that doesn't decode, has a limit out of range or an ID that isn't a
