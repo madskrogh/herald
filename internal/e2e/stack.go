@@ -458,6 +458,16 @@ func (t *Tenant) WaitAttempts(ctx context.Context, deliveryID uuid.UUID, n int) 
 	return attempts, nil
 }
 
+// ReplayDelivery replays a Delivery through the Tenant API (R-132), and
+// returns the number of the replay it started.
+func (t *Tenant) ReplayDelivery(ctx context.Context, deliveryID uuid.UUID) (int, error) {
+	var resp struct {
+		Replay int `json:"replay"`
+	}
+	err := t.request(ctx, http.MethodPost, "/v1/deliveries/"+deliveryID.String()+"/replay", nil, nil, nil, &resp)
+	return resp.Replay, err
+}
+
 // eachPage calls page for each page of the list at path, the first with no
 // page_token and each next with the token the one before returned, until a
 // page returns none. It fails if a page returns the token that asked for it,
