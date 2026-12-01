@@ -29,8 +29,7 @@ type Config struct {
 	// APIURL is the Tenant API's REST base URL, such as http://localhost:8080.
 	APIURL string
 	// DatabaseURL connects to the stack's Postgres. Tenants and API keys are
-	// created there, as herald-admin does, and Deliveries are read there
-	// until the Delivery API exists (M3).
+	// created there, as herald-admin does.
 	DatabaseURL string
 	// EndpointAddr is the address the fake Endpoints listen on. It must be
 	// reachable from herald-dispatcher's container.
