@@ -198,9 +198,9 @@ Why: a Tenant (through the Delivery API, [R-126](tenant-api.md#r-126--implemente
 
 ### R-14 · implemented
 
-Unlike R-13, when a Tenant replays a Delivery, whether it succeeded or failed, Herald MUST return the same Delivery to `pending`, keep its earlier Attempts, and start a fresh retry schedule for it, with the same `webhook-id`. The Attempts of the schedule MUST carry the number of the replay, counted from 1 for the first replay and 0 for the original schedule, and their own `number`, counted from 1 within it.
+Unlike R-13, when a Tenant replays a Delivery, whether it succeeded or failed, Herald MUST return the same Delivery to `pending`, keep its earlier Attempts, and start a fresh retry schedule for it, with the same `webhook-id`, whose first Attempt is due at once and goes to the URL the Delivery was stored with. The Attempts of the schedule are numbered as R-16 says.
 
-Why: a Tenant can send a Message to an Endpoint again once the Endpoint is fixed, or when it lost one. The same `webhook-id` lets the Endpoint drop it if it already has it ([ADR 0001](../docs/adr/0001-at-least-once-delivery.md)). The Attempts are grouped by replay, not numbered on from the last one (decided in #170): it keeps R-11 and R-12 as they are, `max-attempts` counting within a schedule, and shows a Tenant which replay each Attempt belongs to.
+Why: a Tenant can send a Message to an Endpoint again once the Endpoint is fixed, or when it lost one, so the replay starts when the Tenant asks. The same `webhook-id` lets the Endpoint drop it if it already has it ([ADR 0001](../docs/adr/0001-at-least-once-delivery.md)). The URL stays the one the Delivery was stored with, since Endpoints can't be changed yet; whoever makes them editable decides what a replay does then (#119). The Attempts are grouped by replay, not numbered on from the last one (decided in #170): it keeps R-11 and R-12 as they are, `max-attempts` counting within a schedule, and shows a Tenant which replay each Attempt belongs to.
 
 | History of the Delivery | Attempts recorded, as `replay` and `number` | State |
 |---|---|---|
@@ -213,7 +213,7 @@ Why: a Tenant can send a Message to an Endpoint again once the Endpoint is fixed
 
 When a Delivery is replayed, Herald MUST sign its Attempts with the Endpoint's current signing secrets, not those the Delivery was first signed with.
 
-Why: a replay may come after a rotation has expired the secrets the Delivery was stored with ([ADR 0003](../docs/adr/0003-standard-webhooks-signing.md)).
+Why: a replay may come after a rotation has expired the secrets the Delivery was stored with ([ADR 0003](../docs/adr/0003-standard-webhooks-signing.md)). Until rotation exists (#152), every secret an Endpoint has is current.
 
 | Secrets the Delivery was stored with | Endpoint's current secrets | An Attempt of the replay verifies with |
 |---|---|---|
@@ -222,7 +222,7 @@ Why: a replay may come after a rotation has expired the secrets the Delivery was
 
 ### R-16 · implemented
 
-Herald MUST keep every Attempt it records for a Delivery, with its replay (`0` for the original schedule) and its number (counted from 1 within its replay), its status code (`0` when there was no response), its latency, the start of the response body, up to `response-body-kept`, and, when there was no response, the error that prevented one.
+Herald MUST keep every Attempt it records for a Delivery, with its replay (`0` for the original schedule, `1` for the first replay) and its number (counted from 1 within its replay), its status code (`0` when there was no response), its latency, the start of the response body, up to `response-body-kept`, and, when there was no response, the error that prevented one.
 
 Why: the Attempt history is how a Tenant (through the Delivery API, [R-127](tenant-api.md#r-127--implemented)) and a developer find out why a Delivery failed. With a response, its status and body say why; without one, only the error does.
 

@@ -47,7 +47,7 @@ type DeliveryReplayer interface {
 
 // retention is how long Herald keeps a Message with its Deliveries and
 // Attempts (the spec's retention), and replayMargin how much of it a Delivery
-// needs left to be replayed (replay-margin, R-133).
+// needs left to be replayed (replay-margin, R-136).
 const (
 	retention    = 30 * 24 * time.Hour
 	replayMargin = 25 * time.Hour
@@ -148,7 +148,7 @@ func (s *deliveryServer) ListAttempts(ctx context.Context, req *tenantv1.ListAtt
 	return resp, nil
 }
 
-// ReplayDelivery replays a Delivery (R-132, R-133). herald-api checks that the
+// ReplayDelivery replays a Delivery (R-132, R-133, R-136). herald-api checks that the
 // Delivery is the Tenant's and how much of its Message's retention is left,
 // since it holds the Messages and the Endpoints' signing secrets; the
 // dispatcher that holds the Delivery checks that it is final, and changes it.

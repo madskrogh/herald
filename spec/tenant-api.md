@@ -495,29 +495,40 @@ Why: Deliveries and their Attempts are stored by the dispatchers, which are the 
 
 A replay call MUST return the Tenant's Delivery to `pending`, as R-14 says, and return the Delivery, now `pending`, with the number of its new replay: `1` for the first replay of a Delivery, `2` for the second. Over REST it is `POST /v1/deliveries/{delivery_id}/replay`, with no body.
 
-Why: a Tenant replays a Delivery once its Endpoint is fixed, or when the Endpoint lost the Message ([R-14](delivery.md)), and needs to know which of the Attempts in its history are the new ones ([R-127](#r-127--implemented)). The call names a Delivery, as the list Attempts call does, so a Tenant replays what it found through the Delivery API.
+Why: a Tenant replays a Delivery once its Endpoint is fixed, or when the Endpoint lost the Message ([R-14](delivery.md)), and needs to know which of the Attempts in its history are the new ones ([R-127](#r-127--implemented)). The call names a Delivery, as the list Attempts call does, so a Tenant replays what it found through the Delivery API. A Delivery doesn't exist for the Tenant until its Message is handed off ([R-126](#r-126--implemented)), so until then a replay finds none.
 
 | Call | Result |
 |---|---|
 | replay a `failed` Delivery | the Delivery, `pending`, replay `1` |
 | replay it again, once its Attempts have ended `failed` | the Delivery, `pending`, replay `2` |
 | replay a Delivery of Tenant B, or one that doesn't exist | `NOT_FOUND` / `404` |
+| replay a Delivery whose Message is still in the Outbox | `NOT_FOUND` / `404` |
 
 ### R-133 · implemented
 
-A replay call MUST fail with `FAILED_PRECONDITION` / `422`, and change nothing, when the Delivery is `pending`, and when less than `replay-margin` of its Message's `retention` is left, counted from when the Message was accepted. Of calls made at the same time for one Delivery, at most one MUST succeed.
+A replay call MUST fail with `FAILED_PRECONDITION` / `422`, and change nothing, when the Delivery is `pending`. Of calls made at the same time for one Delivery, at most one MUST succeed.
 
-Why: a `pending` Delivery is still on a retry schedule, and starting a second would give the Endpoint two at once. Refusing it also makes racing calls safe, with no other lock: the one that finds the Delivery final replays it, and the others find it `pending`. A replay too close to the end of `retention` couldn't finish its schedule before its Message, with its Deliveries and Attempts, is deleted (R-18), so a Tenant is told at once and creates a new Message, which has a new `webhook-id` (decided in #170).
+Why: a `pending` Delivery is still on a retry schedule, and starting a second would give the Endpoint two at once. Refusing it also makes racing calls safe, with no other lock: the one that finds the Delivery final replays it, and the others find it `pending`.
+
+| Delivery | Result |
+|---|---|
+| `failed` | replayed |
+| `succeeded` | replayed |
+| `pending` | `FAILED_PRECONDITION` / `422` |
+| `failed`, replayed by two calls at once | one replayed, the other `FAILED_PRECONDITION` / `422` |
+
+### R-136 · implemented
+
+A replay call MUST fail with `FAILED_PRECONDITION` / `422`, and change nothing, when less than `replay-margin` of its Message's `retention` is left, counted from when the Message was accepted.
+
+Why: a replay too close to the end of `retention` couldn't finish its schedule before its Message, with its Deliveries and Attempts, is deleted (R-18), so a Tenant is told at once and creates a new Message, which has a new `webhook-id` (decided in #170).
 
 | Delivery | Message accepted | Result |
 |---|---|---|
 | `failed` | 1 day before | replayed |
-| `succeeded` | 1 day before | replayed |
-| `pending` | 1 day before | `FAILED_PRECONDITION` / `422` |
 | `failed` | `retention` less 26 h before | replayed |
 | `failed` | `retention` less 25 h before | replayed |
 | `failed` | `retention` less 24 h before | `FAILED_PRECONDITION` / `422` |
-| `failed`, replayed by two calls at once | 1 day before | one replayed, the other `FAILED_PRECONDITION` / `422` |
 
 ### R-134 · implemented
 

@@ -117,7 +117,7 @@ func TestReplayASucceededDelivery(t *testing.T) {
 }
 
 // TestReplayRefusesAMessageTooCloseToRetention replays Deliveries whose
-// Message was accepted 1 day, then 29 days, ago (R-133): with 25 hours of
+// Message was accepted 1 day, then 29 days, ago (R-136): with 25 hours of
 // retention left needed, 29 days leaves 24 and is refused.
 func TestReplayRefusesAMessageTooCloseToRetention(t *testing.T) {
 	t.Parallel()
