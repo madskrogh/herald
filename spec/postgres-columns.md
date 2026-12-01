@@ -1,8 +1,8 @@
 # Postgres column list
 
-The Postgres columns the scenario writes, to set up a run, and reads back ([R-84](storage.md#r-84--implemented) and [R-85](storage.md#r-85--implemented)). Herald's migrated database is checked against this file, and the scenario's harness reads only these columns. They are here only until something else shows the scenario what it needs ([What Herald stores](storage.md)).
+The Postgres columns the scenario writes, to set up a run, and the ID Postgres generates for its Tenant, which it reads back ([R-84](storage.md#r-84--implemented) and [R-85](storage.md#r-85--implemented)). Herald's migrated database is checked against this file, and the scenario's harness reads only these columns. They are here only until something else shows the scenario what it needs ([What Herald stores](storage.md)).
 
-`Type` is the column's type as Postgres names it. `Null` says whether the column may be NULL: `allowed` or `never`. `Set by` says who writes the column: `scenario`, which writes it to set up a run; `database`, which Postgres generates when the scenario writes a row without it, and the scenario reads back; or `Herald`, whose services write it and the scenario only reads. `Holds` is what each value must mean, and `Why` is what the scenario uses it for. `Leaves when` names what replaces the column: once it exists, the scenario writes or reads through it instead, and the column leaves the list.
+`Type` is the column's type as Postgres names it. `Null` says whether the column may be NULL: `allowed` or `never`. `Set by` says who writes the column: `scenario`, which writes it to set up a run; or `database`, which Postgres generates when the scenario writes a row without it, and the scenario reads back. `Holds` is what each value must mean, and `Why` is what the scenario uses it for. `Leaves when` names what replaces the column: once it exists, the scenario writes or reads through it instead, and the column leaves the list.
 
 ## Columns
 
