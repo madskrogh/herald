@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"uuid"
 
 	gocmp "github.com/google/go-cmp/cmp"
 
@@ -31,9 +32,13 @@ func TestMessageIsOneTraceFromTheAPIToEveryAttempt(t *testing.T) {
 		t.Fatalf("CreateEndpoint: %v", err)
 	}
 	messageID := sendMessage(ctx, t, tenant, app, `{"invoice": 42}`, "")
-	deliveries, err := stack.WaitDeliveries(ctx, messageID)
+	id, err := uuid.Parse(messageID)
 	if err != nil {
-		t.Fatalf("WaitDeliveries: %v", err)
+		t.Fatalf("message ID %q: %v", messageID, err)
+	}
+	deliveries, err := tenant.WaitFinishedDeliveries(ctx, id)
+	if err != nil {
+		t.Fatalf("WaitFinishedDeliveries: %v", err)
 	}
 	for _, d := range deliveries {
 		if d.State != e2e.StateSucceeded {
