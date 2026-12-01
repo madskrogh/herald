@@ -104,10 +104,15 @@ Until the end-to-end tests and the scenario harness stop importing Herald's own 
 
 ## Branches and merging
 
-- **`main` is protected on GitHub** by a ruleset that blocks force-pushes and deletion. Other branches have no rules, so the guarantee comes from the server, not from any one session's permissions.
+- **`main` is protected on GitHub** by a ruleset, so the guarantees come from the server, not from any one session's permissions. Other branches have no rules. The ruleset:
+  - blocks force-pushes and deletion of `main`;
+  - requires a PR, approved by one reviewer after its last push; a push dismisses earlier approvals;
+  - requires the `ci` check (`make ci`) to pass on the PR's branch. The branch need not be up to date with `main`: with several agents merging in parallel, that rule made every merge rerun CI on all other open PRs. Two PRs that pass alone but clash together are caught by CI on the push to `main` instead, one merge later;
+  - allows squash merges only (next point);
+  - lets repository admins bypass it only when merging a PR, never by pushing to `main` directly.
 - **Squash is the only merge method.** Each PR lands on `main` as one commit titled after the PR (`Sign webhooks with Standard Webhooks (#18)`), which passed CI and review as a whole. That keeps `git bisect` and `git revert` working in PR-sized units, and the agent's working commits (test-first slices, review fixes) stay on the PR instead of in `main`'s history.
 - **Agent work is credited in git metadata, not in prose.** Commits carry a `Co-authored-by` trailer, and GitHub keeps it on the squash commit, so `main` records which changes were paired with an agent. PR descriptions get no footer (`attribution.pr` in `.claude/settings.json`): they describe Herald, and the squash commit doesn't include them anyway.
-- **Branches are updated by merging `main` into them, never by rebasing once pushed.** With squash merges a rebase buys no cleaner history, and force-pushing a branch under review loses the reviewer's "changes since last review" view. No permission rule lets an agent force-push, so a force-push always needs a person's approval.
+- **Branches are updated by merging `main` into them, never by rebasing once pushed.** A branch needs it only for a conflict or for something it uses from `main`. With squash merges a rebase buys no cleaner history, and force-pushing a branch under review loses the reviewer's "changes since last review" view. No permission rule lets an agent force-push, so a force-push always needs a person's approval.
 - **Branch from `main` only.** A branch built on another unmerged branch has to be rebased after that branch is squashed, so a task that depends on another waits for it to merge.
 
 ## Quality checks, from fastest to slowest
