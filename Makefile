@@ -8,7 +8,7 @@ ci: lint test breaking check-generated
 
 lint:
 	golangci-lint run ./...
-	buf lint
+	go tool buf lint
 
 test:
 	go test -race ./...
@@ -29,22 +29,23 @@ AGAINST ?= origin/main
 breaking:
 	@commit=$$(git merge-base HEAD '$(AGAINST)' 2>/dev/null) || { \
 		echo "breaking: no merge-base of HEAD and $(AGAINST)"; exit 1; }; \
-	modules=$$(buf config ls-modules) && test -n "$$modules" || { \
+	modules=$$(go tool buf config ls-modules) && test -n "$$modules" || { \
 		echo "breaking: no modules in buf.yaml"; exit 1; }; \
 	gitdir=$$(git rev-parse --git-common-dir); \
 	for module in $$modules; do \
 		if git cat-file -e "$$commit:$$module" 2>/dev/null; then \
-			buf breaking "$$module" --against "$$gitdir#ref=$$commit,subdir=$$module" || exit 1; \
+			go tool buf breaking "$$module" --against "$$gitdir#ref=$$commit,subdir=$$module" || exit 1; \
 		else \
 			echo "breaking: $(AGAINST) has no $$module module, so there is nothing to compare it with"; \
 		fi; \
 	done
 
-# Regenerates all committed generated code.
+# Regenerates all committed generated code, with the sqlc and buf versions
+# go.mod pins.
 generate:
-	sqlc generate
-	buf generate
-	buf generate --template buf.gen.openapi.yaml
+	go tool sqlc generate
+	go tool buf generate
+	go tool buf generate --template buf.gen.openapi.yaml
 
 # Directories holding committed generated code, checked by check-generated.
 GENERATED_DIRS := internal/ingest/ingestdb internal/delivery/deliverydb internal/pgcolumns/pgcolumnsdb internal/e2e/e2edb internal/gen docs/openapi
@@ -126,9 +127,8 @@ e2e: .env
 # through this checkout's compose file, so nothing else may use the stack
 # while it runs. After the run, both targets check the scenario invariants
 # (docs/testing.md), reporting each by rule and what broke it.
-# It takes about five minutes.
-SCENARIO = $(STACK_ENV) go test -race -count=1 -v -timeout 20m -run '^TestScenario$$' ./internal/scenario/ \
-	-args $(if $(OUT),-out '$(abspath $(OUT))')
+# It takes about five minutes. scripts/scenario.sh holds the command.
+SCENARIO = HOST_ENDPOINT_IP='$(HOST_ENDPOINT_IP)' OUT='$(OUT)' ./scripts/scenario.sh .
 
 # Runs the scenario against this checkout's stack, started with `make up`,
 # and compares what its Endpoints received, and its span counts, with the
