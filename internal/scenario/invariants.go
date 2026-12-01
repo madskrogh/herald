@@ -132,7 +132,8 @@ const (
 )
 
 // CheckInvariants checks every scenario invariant on a finished run of
-// obs's scenario: at the edge, in the final state in Postgres, in its spans
+// obs's scenario: at the edge, in the final state (its Messages through the
+// Tenant API, their Deliveries in Postgres), in its spans
 // (SettledSpans), and in each service's goroutines compared with idle. It
 // closes the stack's fake Endpoints, and the Stack's connections to the
 // Tenant API, so that the services' goroutines serving them end.
@@ -146,18 +147,9 @@ const (
 func CheckInvariants(ctx context.Context, stack *e2e.Stack, obs Observations, spans []e2e.Span, idle map[string]Goroutines) ([]Violation, error) {
 	vs := CheckEdge(obs)
 
-	var state FinalState
-	messages, err := stack.TenantMessages(ctx, obs.TenantID)
+	state, err := finalState(ctx, stack, obs)
 	if err != nil {
 		return nil, fmt.Errorf("read the final state: %w", err)
-	}
-	state.Messages = messages
-	for _, m := range messages {
-		deliveries, err := stack.MessageDeliveries(ctx, m.ID)
-		if err != nil {
-			return nil, fmt.Errorf("read the final state: %w", err)
-		}
-		state.Deliveries = append(state.Deliveries, deliveries...)
 	}
 	vs = append(vs, CheckFinalState(obs, state)...)
 
@@ -191,7 +183,7 @@ func SettledSpans(ctx context.Context, stack *e2e.Stack, obs Observations) ([]e2
 	var spans []e2e.Span
 	err := settle(ctx, func() (bool, error) {
 		var err error
-		spans, err = stack.RunSpans(ctx, obs.TenantID.String())
+		spans, err = stack.RunSpans(ctx, obs.Tenant.ID.String())
 		if err != nil {
 			return false, fmt.Errorf("read the run's spans: %w", err)
 		}
