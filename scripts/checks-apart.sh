@@ -5,10 +5,10 @@
 # needs both, such as a feature that needs a new invariant, is two PRs: the
 # check first, then the change.
 #
-# It fails the same way for an agent-setup file, the files that tell the
-# agent how to work and judge its work (CLAUDE.md, "Workflow"): they change in
-# a PR of their own, so a feature can't also change what constrains it. Every
-# other file counts against it, check files included.
+# It fails the same way for an agent-setup file (the list in CLAUDE.md's
+# Workflow): the files that set how work on Herald is done and judged change
+# in a PR of their own, so a feature can't also change what constrains it.
+# Every other file counts against it, check files included.
 #
 # A change to CI's workflows goes with either, and is pointed out with a
 # warning, as a GitHub annotation on the file when run there: it can change
@@ -22,7 +22,7 @@
 # base's copy of it on every PR with BASE=HEAD^1, the main the PR's merge
 # commit was made from, so a PR is judged by the list before it.
 #
-# This is the one list of check files and of agent-setup files.
+# This is the list the job uses, of check files and of agent-setup files.
 set -euo pipefail
 
 base=${1:?usage: scripts/checks-apart.sh <base>}
@@ -60,8 +60,7 @@ kind() {
       scripts/checks-apart.sh | scripts/checks_apart_test.go) echo check ;;
     # The margins, and what the checks are.
     docs/testing.md) echo check ;;
-    # Agent setup: the list in CLAUDE.md's Workflow. Only the root
-    # CLAUDE.md; .claude/worktrees/ is local and ignored, so it never shows
+    # Agent setup, as CLAUDE.md lists it. Only the root CLAUDE.md; .claude/worktrees/ is local and ignored, so it never shows
     # in a diff.
     CLAUDE.md | .claude/rules/* | .claude/skills/* | .claude/hooks/* | \
       .claude/settings.json | .github/pull_request_template.md | \
