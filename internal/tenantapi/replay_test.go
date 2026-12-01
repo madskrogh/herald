@@ -117,8 +117,9 @@ func TestReplayASucceededDelivery(t *testing.T) {
 }
 
 // TestReplayRefusesAMessageTooCloseToRetention replays Deliveries whose
-// Message was accepted 1 day, then 29 days, ago (R-136): with 25 hours of
-// retention left needed, 29 days leaves 24 and is refused.
+// Message was accepted at several ages (R-136): with 25 hours of retention
+// left needed, a Message with 26 hours left is replayed and one with 24 is
+// refused, and a minute either side of 25 hours decides it.
 func TestReplayRefusesAMessageTooCloseToRetention(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -131,6 +132,10 @@ func TestReplayRefusesAMessageTooCloseToRetention(t *testing.T) {
 	}{
 		{"1 day old", 24 * time.Hour, codes.OK},
 		{"28 days old", 28 * 24 * time.Hour, codes.OK},
+		{"26 hours of retention left", 30*24*time.Hour - 26*time.Hour, codes.OK},
+		{"a minute more than 25 hours left", 30*24*time.Hour - 25*time.Hour - time.Minute, codes.OK},
+		{"a minute less than 25 hours left", 30*24*time.Hour - 25*time.Hour + time.Minute, codes.FailedPrecondition},
+		{"24 hours of retention left", 30*24*time.Hour - 24*time.Hour, codes.FailedPrecondition},
 		{"29 days old", 29 * 24 * time.Hour, codes.FailedPrecondition},
 		{"31 days old", 31 * 24 * time.Hour, codes.FailedPrecondition},
 	}
