@@ -64,7 +64,7 @@ func finalState(ctx context.Context, obs Observations) (FinalState, error) {
 			continue
 		}
 		read[m.ID] = true
-		deliveries, err := retryUnavailable(ctx, readInterval, func() ([]e2e.Delivery, error) {
+		deliveries, err := retryUnavailable(ctx, func() ([]e2e.Delivery, error) {
 			return obs.Tenant.ListDeliveries(ctx, m.ID)
 		})
 		if err != nil {

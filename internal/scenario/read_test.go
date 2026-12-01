@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 	"uuid"
 
@@ -90,33 +91,37 @@ func TestWaitFinishedReadsThroughTheTenantAPI(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-			defer cancel()
-			got, err := scenario.WaitFinished(ctx, tt.api, edgeM1, time.Millisecond)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("WaitFinished error = %v, want error: %v", err, tt.wantErr)
-			}
-			if !tt.wantErr {
-				if diff := cmp.Diff(tt.want, got); diff != "" {
-					t.Errorf("Deliveries (-want +got):\n%s", diff)
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				got, err := scenario.WaitFinished(ctx, tt.api, edgeM1)
+				if (err != nil) != tt.wantErr {
+					t.Fatalf("WaitFinished error = %v, want error: %v", err, tt.wantErr)
 				}
-			}
+				if !tt.wantErr {
+					if diff := cmp.Diff(tt.want, got); diff != "" {
+						t.Errorf("Deliveries (-want +got):\n%s", diff)
+					}
+				}
+			})
 		})
 	}
 }
 
 func TestCountRecordedReadsThroughTheTenantAPI(t *testing.T) {
 	t.Parallel()
-	three := make([]e2e.RecordedAttempt, 3)
-	api := &fakeAPI{attempts: []result[[]e2e.RecordedAttempt]{{err: unavailable()}, {val: three}}}
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	got, err := scenario.CountRecorded(ctx, api, edgeD22, time.Millisecond)
-	if err != nil || got != 3 {
-		t.Errorf("CountRecorded = %d, %v, want 3, nil", got, err)
-	}
-	api = &fakeAPI{attempts: []result[[]e2e.RecordedAttempt]{{err: &e2e.StatusError{Code: http.StatusNotFound}}}}
-	if _, err := scenario.CountRecorded(ctx, api, edgeD22, time.Millisecond); err == nil {
-		t.Errorf("CountRecorded of a Delivery the API doesn't know: no error")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		three := make([]e2e.RecordedAttempt, 3)
+		api := &fakeAPI{attempts: []result[[]e2e.RecordedAttempt]{{err: unavailable()}, {val: three}}}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		got, err := scenario.CountRecorded(ctx, api, edgeD22)
+		if err != nil || got != 3 {
+			t.Errorf("CountRecorded = %d, %v, want 3, nil", got, err)
+		}
+		api = &fakeAPI{attempts: []result[[]e2e.RecordedAttempt]{{err: &e2e.StatusError{Code: http.StatusNotFound}}}}
+		if _, err := scenario.CountRecorded(ctx, api, edgeD22); err == nil {
+			t.Errorf("CountRecorded of a Delivery the API doesn't know: no error")
+		}
+	})
 }

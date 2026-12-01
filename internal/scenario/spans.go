@@ -101,6 +101,13 @@ const (
 	outcomeUnavailable   = "Unavailable"
 )
 
+// isReadCall reports whether s is a Tenant API call the harness makes to read
+// Deliveries or Attempts.
+func isReadCall(s e2e.Span) bool {
+	_, ok := readSpans[s.Attributes[attrRPCMethod]]
+	return s.Name == spanTenantAPICall && ok
+}
+
 // readSpans names the span each list call has from the dispatcher that
 // answered it, by the call's method, and the attribute that says what it
 // read.
@@ -408,8 +415,7 @@ func (c *spanCheck) expected(s e2e.Span) bool {
 	case spanTenantAPICall:
 		// A dispatcher that is restarting doesn't answer the calls that
 		// read from it (R-129).
-		_, isRead := readSpans[s.Attributes[attrRPCMethod]]
-		return isRead && s.Attributes[attrOutcome] == outcomeUnavailable && c.inRestartPhase(s.Start)
+		return isReadCall(s) && s.Attributes[attrOutcome] == outcomeUnavailable && c.inRestartPhase(s.Start)
 	case spanAttempt:
 		fault := c.faults[s.Attributes[attrMessageID]]
 		switch s.Attributes[attrOutcome] {

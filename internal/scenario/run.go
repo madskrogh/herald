@@ -217,12 +217,12 @@ func (r *runner) wait(ctx context.Context, messages []Message) error {
 			continue
 		}
 		waited[sent.ID] = true
-		deliveries, err := waitFinished(ctx, r.tenant, sent.ID, readInterval)
+		deliveries, err := waitFinished(ctx, r.tenant, sent.ID)
 		if err != nil {
 			return fmt.Errorf("message %s: %w", m.Name, err)
 		}
 		for _, d := range deliveries {
-			recorded, err := countRecorded(ctx, r.tenant, d.ID, readInterval)
+			recorded, err := countRecorded(ctx, r.tenant, d.ID)
 			if err != nil {
 				return fmt.Errorf("message %s: %w", m.Name, err)
 			}
