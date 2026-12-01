@@ -5,7 +5,6 @@
 package e2edb
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
 	"uuid"
 )
 
@@ -23,13 +22,6 @@ type DeliveryDelivery struct {
 type IngestApiKey struct {
 	TenantID uuid.UUID
 	KeyHash  []byte
-}
-
-type IngestMessage struct {
-	ID          uuid.UUID
-	TenantID    uuid.UUID
-	HandedOffAt pgtype.Timestamptz
-	ParkedAt    pgtype.Timestamptz
 }
 
 type IngestTenant struct {
