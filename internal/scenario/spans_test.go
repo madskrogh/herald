@@ -12,6 +12,7 @@ import (
 	"github.com/madskrogh/herald/internal/e2e"
 	"github.com/madskrogh/herald/internal/endpointtest"
 	"github.com/madskrogh/herald/internal/scenario"
+	"github.com/madskrogh/herald/internal/spanschema"
 )
 
 const (
@@ -39,6 +40,13 @@ func spanRun() (scenario.Observations, []e2e.Span) {
 		}
 		for k, v := range attrs {
 			s.Attributes[k] = v
+		}
+		// An Attempt of the original schedule has replay 0. The span schema
+		// may or may not list the attribute yet, and a build that keeps
+		// every rule emits whatever the schema lists, so the fixture does
+		// too.
+		if name == "attempt" && schemaLists(name, "herald.replay") {
+			s.Attributes["herald.replay"] = "0"
 		}
 		return s
 	}
@@ -696,4 +704,14 @@ func TestCheckSpansExcusesAFailedReadOnlyInARestartPhase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// schemaLists reports whether the span schema lists the attribute for the
+// span.
+func schemaLists(span, attribute string) bool {
+	schema, err := spanschema.Load()
+	if err != nil {
+		panic(err) // The spec is embedded: it can't fail to load.
+	}
+	return slices.Contains(schema.Spans[span].Attributes, attribute)
 }
