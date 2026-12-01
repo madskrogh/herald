@@ -34,6 +34,8 @@ const (
 	spanHandoff         = "handoff"
 	spanStoreDeliveries = "store_deliveries"
 	spanAttempt         = "attempt"
+	spanReadDeliveries  = "read_deliveries"
+	spanReadAttempts    = "read_attempts"
 
 	attrRPCMethod  = "rpc.method"
 	attrMessageID  = "herald.message_id"
@@ -88,6 +90,31 @@ const (
 	methodCreateMessage       = "/herald.tenant.v1.MessageService/CreateMessage"
 	outcomeFailedPrecondition = "FailedPrecondition"
 )
+
+// The Tenant API's list calls the harness makes to read where a run left
+// its Deliveries and their Attempts (R-126, R-127), the span each is
+// answered with (R-130), and the outcome of a call no dispatcher answers
+// (R-129).
+const (
+	methodListDeliveries = "/herald.tenant.v1.DeliveryService/ListDeliveries"
+	methodListAttempts   = "/herald.tenant.v1.DeliveryService/ListAttempts"
+	outcomeUnavailable   = "Unavailable"
+)
+
+// isReadCall reports whether s is a Tenant API call the harness makes to read
+// Deliveries or Attempts.
+func isReadCall(s e2e.Span) bool {
+	_, ok := readSpans[s.Attributes[attrRPCMethod]]
+	return s.Name == spanTenantAPICall && ok
+}
+
+// readSpans names the span each list call has from the dispatcher that
+// answered it, by the call's method, and the attribute that says what it
+// read.
+var readSpans = map[string]struct{ span, attr string }{
+	methodListDeliveries: {spanReadDeliveries, attrMessageID},
+	methodListAttempts:   {spanReadAttempts, attrDeliveryID},
+}
 
 // CheckSpans checks the requirements that show in a run's spans: every span
 // of each trace that has a span of the run's Tenant, and the Batches that
@@ -222,6 +249,45 @@ func (c *spanCheck) checkTraces() {
 			c.add(ruleTrace, c.names[id], why)
 		}
 	}
+	c.checkReads(deliveries)
+}
+
+// checkReads checks R-130 for the list calls the harness made: each
+// answered call has a read span from a dispatcher, a child of its own, and
+// the harness read the Deliveries of every Message and the Attempts of every
+// Delivery through such a call. A call no dispatcher answered has no read
+// span (R-130).
+func (c *spanCheck) checkReads(deliveries map[uuid.UUID][]e2e.Delivery) {
+	// read holds what each answered call read, by method and the ID of the
+	// Message or Delivery.
+	read := map[string]map[string]bool{methodListDeliveries: {}, methodListAttempts: {}}
+	for _, call := range c.spans {
+		method := call.Attributes[attrRPCMethod]
+		want, ok := readSpans[method]
+		if call.Name != spanTenantAPICall || !ok || call.Attributes[attrOutcome] != "OK" {
+			continue
+		}
+		found := false
+		for _, s := range c.byTrace[call.TraceID] {
+			if s.Name == want.span && s.ParentSpanID == call.SpanID {
+				found = true
+				read[method][s.Attributes[want.attr]] = true
+			}
+		}
+		if !found {
+			c.add(ruleTrace, subject(call), "no "+want.span+" span from a dispatcher in the call")
+		}
+	}
+	for _, id := range c.messages() {
+		if !read[methodListDeliveries][id.String()] {
+			c.add(ruleTrace, c.names[id], "no list Deliveries call that a dispatcher answered, in the spans")
+		}
+		for _, d := range deliveries[id] {
+			if !read[methodListAttempts][d.ID.String()] {
+				c.add(ruleTrace, c.names[id], fmt.Sprintf("no list Attempts call that a dispatcher answered for Delivery %s, in the spans", d.ID))
+			}
+		}
+	}
 }
 
 // missingFromTrace says what the trace of the Message with the given ID
@@ -346,6 +412,14 @@ func (c *spanCheck) idempotencyConflicts() int {
 // expected reports whether the scenario causes the error s records.
 func (c *spanCheck) expected(s e2e.Span) bool {
 	switch s.Name {
+	case spanTenantAPICall:
+		// A dispatcher that is restarting doesn't answer the calls that
+		// read from it (R-129).
+		return isReadCall(s) && s.Attributes[attrOutcome] == outcomeUnavailable && c.inRestartPhase(s.Start)
+	case spanReadDeliveries, spanReadAttempts:
+		// A dispatcher that answers that it couldn't read, as one
+		// restarting may (R-129).
+		return s.Attributes[attrOutcome] == outcomeFailed && c.inRestartPhase(s.Start)
 	case spanAttempt:
 		fault := c.faults[s.Attributes[attrMessageID]]
 		switch s.Attributes[attrOutcome] {
@@ -385,6 +459,17 @@ func (c *spanCheck) expected(s e2e.Span) bool {
 		return s.Attributes[attrOutcome] == outcomeFailed &&
 			slices.Contains(faultErrors[s.Name], c.faults[s.Attributes[attrMessageID]])
 	}
+}
+
+// inRestartPhase reports whether t is in a phase that restarts a dispatcher.
+func (c *spanCheck) inRestartPhase(t time.Time) bool {
+	for i, w := range c.obs.PhaseWindows {
+		if i < len(c.obs.Scenario.Phases) && c.obs.Scenario.Phases[i].Fault == DispatcherRestarted &&
+			!t.Before(w.Start) && !t.After(w.End) {
+			return true
+		}
+	}
+	return false
 }
 
 // messageName returns the name of the Message whose span s is.
