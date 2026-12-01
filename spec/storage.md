@@ -2,7 +2,7 @@
 
 The Postgres columns the scenario writes, to set up a run, and the Tenant ID it reads back. They are listed, with their types, in the [Postgres column list](postgres-columns.md).
 
-These columns are in the spec only because nothing else shows what the scenario needs yet: herald-admin's commands aren't requirements yet. The scenario reads a run's Deliveries and their Attempts through the Tenant API ([R-126](tenant-api.md#r-126--implemented), [R-127](tenant-api.md#r-127--implemented)), not from Postgres. Each entry in the list names what replaces it. When that arrives, the scenario writes through it instead, and the entry leaves the list. The list holds only the Tenant and API key columns. R-85 is withdrawn once no table is left that the scenario writes.
+These columns are in the spec only because nothing else shows what the scenario needs yet: herald-admin's commands aren't requirements yet. The scenario reads a run's Deliveries and their Attempts through the Tenant API ([R-126](tenant-api.md#r-126--implemented), [R-127](tenant-api.md#r-127--implemented)), not from Postgres. Each entry in the list names what replaces it. When that arrives, the scenario writes through it instead, and the entry leaves the list. R-85 is withdrawn once no table is left that the scenario writes.
 
 Nothing else Herald stores is in the spec: not its other columns, tables or indexes. Behaviour that rests on an index, such as the Idempotency-Key, is stated and checked through the Tenant API ([ADR 0007](../docs/adr/0007-code-regenerated-from-the-spec.md)).
 
