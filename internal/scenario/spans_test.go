@@ -41,7 +41,11 @@ func spanRun() (scenario.Observations, []e2e.Span) {
 		// An Attempt of the original schedule has replay 0. R-53 has every
 		// span carry exactly the attributes the span schema gives it, and
 		// the schema may or may not list this one yet, so the fixture
-		// carries it only when it does.
+		// carries it only when it does. Until the schema lists it, and
+		// after, a schema that dropped it by mistake would pass here: the
+		// fixture follows the schema, so the span check and the fixture
+		// agree. Once it is listed, a later check change writes it as a
+		// literal.
 		if name == "attempt" && schemaLists(name, "herald.replay") {
 			s.Attributes["herald.replay"] = "0"
 		}
