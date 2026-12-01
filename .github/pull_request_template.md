@@ -2,6 +2,14 @@
 
 <!-- Plain explanation: at most 5 sentences, no lists, for someone new to the codebase. -->
 
+<!--
+State diagram, only when the diff changes code that sets a state column (state, handed_off_at,
+parked_at, lease_id, next_attempt_at) or decides between those outcomes. Not collapsed. A line saying
+it was drawn by hand from the code, a Mermaid stateDiagram-v2 of the Message, Delivery or lease after
+the change (states and steps as the operator sees them, conditions in brackets), then one sentence
+naming the transition this PR added, removed or rerouted. write-pr, "State diagram". Otherwise delete it.
+-->
+
 Closes #
 
 <!-- If decisions were recorded on the issue, replace this comment with a line saying so; don't repeat them. Otherwise delete it. -->
