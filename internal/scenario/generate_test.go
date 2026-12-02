@@ -45,7 +45,9 @@ func TestGenerateCoversEverything(t *testing.T) {
 	for seed := range uint64(20) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			checkCoverage(t, scenario.Generate(seed))
+			for _, err := range scenario.CheckCoverage(scenario.Generate(seed)) {
+				t.Error(err)
+			}
 		})
 	}
 }

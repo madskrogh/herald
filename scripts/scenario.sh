@@ -27,4 +27,4 @@ fi
 # The settings are one assignment per line, with no spaces in them.
 # shellcheck disable=SC2086
 env $stackenv go test -race -count=1 -v -timeout 20m -run '^TestScenario$' \
-  ./internal/scenario/ -args ${out[@]+"${out[@]}"} "$@"
+  ./internal/scenario/judge/ -args ${out[@]+"${out[@]}"} "$@"

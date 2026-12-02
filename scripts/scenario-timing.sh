@@ -84,7 +84,7 @@ run_scenario() {
   mkdir -p "$out/$build"
   # The settings are one assignment per line, with no spaces in them.
   # shellcheck disable=SC2086
-  (cd "$here/internal/scenario" && env $settings \
+  (cd "$here/internal/scenario/judge" && env $settings \
     "$out/scenario.test" -test.run '^TestScenario$' -test.count 1 -test.v -test.timeout 20m \
     -out "$out/$build" "$@" >"$out/$build/test.log" 2>&1) &
 }
@@ -104,7 +104,7 @@ export_spans() {
 # nothing, as one the test timeout ends, isn't reported with its findings.
 rm -f "$out/report.md" "$out"/{base,candidate}/{statistics.json,result.json,report.md}
 
-go test -race -c -o "$out/scenario.test" ./internal/scenario/
+go test -race -c -o "$out/scenario.test" ./internal/scenario/judge/
 go build -o "$out/scenario-timing" ./cmd/scenario-timing
 
 echo "scenario-timing: running the scenario on both builds into $out"

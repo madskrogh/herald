@@ -99,45 +99,62 @@ func TestChecksApart(t *testing.T) {
 			output: []string{"judge files:\n  spec/postgres-columns.md\n"},
 		},
 		{
-			name: "removal-only diffs to each removable judge file, and a judged file",
+			// The harness schema follows the list, and sqlc's models follow
+			// the schema.
+			name: "removal-only diffs to the column list, the harness schema and its models, and a judged file",
 			existing: []string{
 				"spec/postgres-columns.md",
 				"internal/e2e/postgres/schema/00001_column_list.sql",
+				"internal/e2e/e2edb/models.go",
+			},
+			change: func(t *testing.T, dir string) {
+				removeLine(t, dir, "spec/postgres-columns.md")
+				removeLine(t, dir, "internal/e2e/postgres/schema/00001_column_list.sql")
+				removeLine(t, dir, "internal/e2e/e2edb/models.go")
+				write(t, dir, "internal/delivery/worker.go")
+			},
+		},
+		{
+			// Removing a line from a query can widen what it lets through,
+			// as an OR branch removed drops the rows it matched.
+			name: "removal-only diffs to the check queries and their code, and a judged file",
+			existing: []string{
 				"internal/e2e/postgres/queries.sql",
 				"internal/e2e/run_spans.sql",
 				"internal/e2e/e2edb/queries.sql.go",
 			},
 			change: func(t *testing.T, dir string) {
-				removeLine(t, dir, "spec/postgres-columns.md")
-				removeLine(t, dir, "internal/e2e/postgres/schema/00001_column_list.sql")
 				removeLine(t, dir, "internal/e2e/postgres/queries.sql")
 				git(t, dir, "rm", "-q", "internal/e2e/run_spans.sql")
 				removeLine(t, dir, "internal/e2e/e2edb/queries.sql.go")
 				write(t, dir, "internal/delivery/worker.go")
 			},
+			fails: true,
+			output: []string{
+				"judge files:\n  internal/e2e/e2edb/queries.sql.go\n  internal/e2e/postgres/queries.sql\n  internal/e2e/run_spans.sql\n",
+			},
 		},
 		{
 			// git counts no lines in a binary file's diff, so it can't
 			// show that one only removes.
-			name: "a binary file under the generated check code and a judged file",
+			name: "a binary file under the harness schema and a judged file",
 			change: func(t *testing.T, dir string) {
-				path := filepath.Join(dir, "internal/e2e/e2edb/data.bin")
+				path := filepath.Join(dir, "internal/e2e/postgres/schema/data.bin")
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(path, []byte{0, 1, 2}, 0o644); err != nil {
 					t.Fatal(err)
 				}
-				git(t, dir, "add", "internal/e2e/e2edb/data.bin")
+				git(t, dir, "add", "internal/e2e/postgres/schema/data.bin")
 				write(t, dir, "internal/delivery/worker.go")
 			},
 			fails:  true,
-			output: []string{"judge files:\n  internal/e2e/e2edb/data.bin\n"},
+			output: []string{"judge files:\n  internal/e2e/postgres/schema/data.bin\n"},
 		},
 		{
-			// Only the column list, the harness schema and the check
-			// queries with their generated code: the code that holds
-			// migrations to the list stays a judge file.
+			// Only the column list, the harness schema and its models: the
+			// code that holds migrations to the list stays a judge file.
 			name:     "a removal-only diff to the column list's check and a judged file",
 			existing: []string{"internal/pgcolumns/pgcolumns.go"},
 			change: func(t *testing.T, dir string) {
@@ -262,7 +279,16 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 		{"internal/scenario/scenario.go", judge},
 		{"internal/scenario/record.go", judge},
 		{"internal/scenario/final.go", judge},
-		{"internal/scenario/scenario_test.go", judge},
+		{"internal/scenario/read.go", judge},
+		{"internal/scenario/compose.go", judge},
+		{"internal/scenario/coverage.go", judge},
+		// The tests that judge Herald: the run, the traffic's coverage and
+		// the harness's imports, in a package of their own so that no
+		// other test is built into the run's binary.
+		{"internal/scenario/judge/scenario_test.go", judge},
+		{"internal/scenario/judge/coverage_test.go", judge},
+		{"internal/scenario/judge/imports_test.go", judge},
+		{"internal/scenario/judge/doc.go", judge},
 		{"internal/scenario/testdata/report-pass.golden", judge},
 		{"cmd/scenario-timing/main.go", judge},
 		// The check queries, the harness schema and their generated code,
@@ -272,6 +298,8 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 		{"internal/e2e/postgres/schema/00001_column_list.sql", judge},
 		{"internal/e2e/postgres/schema/embed.go", judge},
 		{"internal/e2e/e2edb/queries.sql.go", judge},
+		{"internal/e2e/e2edb/models.go", judge},
+		{"internal/e2e/e2edb/db.go", judge},
 		{"spec/postgres-columns.md", judge},
 		{"internal/pgcolumns/pgcolumns.go", judge},
 		{"internal/pgcolumns/pgcolumnsdb/queries.sql.go", judge},
@@ -297,9 +325,9 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 		{"internal/scenario/edge_test.go", helper},
 		{"internal/scenario/spans_test.go", helper},
 		{"internal/scenario/export_test.go", helper},
-		// The scenario's data plumbing.
-		{"internal/scenario/read.go", helper},
-		{"internal/scenario/compose.go", helper},
+		{"internal/scenario/read_test.go", helper},
+		{"internal/scenario/generate_test.go", helper},
+		// What the scenario sends, and the generator of drafts.
 		{"internal/scenario/traffic.go", helper},
 		{"internal/scenario/generate.go", helper},
 

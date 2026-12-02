@@ -28,32 +28,40 @@ kind() {
     internal/scenario/testdata/baseline.json | \
       internal/scenario/testdata/counts.json | \
       internal/scenario/testdata/traffic.json) echo judged ;;
-    # The test that runs the scenario.
-    internal/scenario/scenario_test.go) echo judge ;;
+    # The tests that judge Herald: the run, the traffic's coverage and the
+    # harness's imports. A package of their own, so that no test below is
+    # built into the run's binary, where an init() could loosen a margin.
+    # Before the pattern below, whose * matches / too.
+    internal/scenario/judge/*) echo judge ;;
     # The checker's unit tests: a span schema change breaks their fixtures,
-    # and a unit test can't make the scenario pass.
+    # and none is built into the run's binary, so none can change what the
+    # run checks.
     internal/scenario/*_test.go) echo helper ;;
-    # The scenario's data plumbing: what it sends and how it reads. A read
-    # here that hides data can't make a check pass, because the check it
-    # feeds fails on missing data (docs/testing.md, "Scenario invariants").
-    # A read whose check can't tell part of its data from all of it, such
-    # as a goroutine profile with a stack left out, stays with its check.
-    internal/scenario/read.go | internal/scenario/compose.go | \
-      internal/scenario/traffic.go | internal/scenario/generate.go) echo helper ;;
+    # What the scenario sends and the generator of drafts: the traffic file
+    # it reads is a judged file, and what it must cover is a judge file
+    # (coverage.go).
+    internal/scenario/traffic.go | internal/scenario/generate.go) echo helper ;;
     # The scenario's checks, comparisons, margins, limits and invariants,
-    # the fault responses, the run, recording and normalisation, and the
-    # report and its golden files.
+    # the faults and the fault responses, the run, its reads, recording and
+    # normalisation, and the report and its golden files. A read or a fault
+    # can make a check pass: a read that drops a repeat hides a duplicate,
+    # and a fault that doesn't happen leaves untested what it was there to
+    # test.
     internal/scenario/*) echo judge ;;
     # The timing comparison and its report.
     cmd/scenario-timing/*) echo judge ;;
-    # The queries the checks read spans and the final state with, the
-    # harness schema they are written against, the code sqlc generates from
-    # them, and the Postgres column list the harness schema must match
-    # (R-84, R-85). Fewer lines in them is a tighter check, so a diff that
-    # only removes lines goes with either. The end-to-end tests' Go code
-    # isn't here: a feature adds its end-to-end tests with its code.
-    internal/e2e/*.sql | internal/e2e/postgres/schema/* | internal/e2e/e2edb/* | \
-      spec/postgres-columns.md) echo removable ;;
+    # The Postgres column list (R-84, R-85), the harness schema, which must
+    # match it, and the models sqlc generates from the schema. Fewer
+    # columns the harness may write is a tighter check, so a diff that only
+    # removes lines goes with either.
+    spec/postgres-columns.md | internal/e2e/postgres/schema/* | \
+      internal/e2e/e2edb/models.go) echo removable ;;
+    # The queries the checks read spans and the final state with, and the
+    # rest of the code sqlc generates from them. Removing a line from a
+    # query can widen what it lets through, so any change is a judge's. The
+    # end-to-end tests' Go code isn't here: a feature adds its end-to-end
+    # tests with its code.
+    internal/e2e/*.sql | internal/e2e/e2edb/*) echo judge ;;
     # The code that holds Herald's migrations to the column list.
     internal/pgcolumns/*) echo judge ;;
     # What runs the checks and the profiles, and this job.

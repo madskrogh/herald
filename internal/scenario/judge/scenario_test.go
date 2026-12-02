@@ -1,4 +1,4 @@
-package scenario_test
+package judge_test
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	update   = flag.Bool("update", false, "record new baselines, and rewrite golden files, instead of comparing with them")
+	update   = flag.Bool("update", false, "record new baselines instead of comparing with them")
 	out      = flag.String("out", "", "write the run's statistics to `dir`/statistics.json, for the timing comparison, and what it found to dir/result.json and dir/report.md")
 	baseOnly = flag.Bool("base", false, "run as the base build of the timing comparison: only run the scenario and write its statistics, neither comparing with the baselines nor checking the invariants")
 )
@@ -27,8 +27,8 @@ var (
 const (
 	// baselineFile is the committed baseline of what the Endpoints
 	// received, and countsFile of the span counts.
-	baselineFile = "testdata/baseline.json"
-	countsFile   = "testdata/counts.json"
+	baselineFile = "../testdata/baseline.json"
+	countsFile   = "../testdata/counts.json"
 	// trafficFile is the committed traffic file, from the baseline's
 	// directory: what a new baseline is recorded from when there is none.
 	trafficFile = "traffic.json"

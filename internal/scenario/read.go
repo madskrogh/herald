@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -78,60 +77,4 @@ func countRecorded(ctx context.Context, api deliveryAPI, deliveryID uuid.UUID) (
 		return 0, fmt.Errorf("delivery %s: list its Attempts: %w", deliveryID, err)
 	}
 	return len(attempts), nil
-}
-
-// FinalState is where a run left its Messages and Deliveries.
-type FinalState struct {
-	// Messages are every Message of the run's Applications, with the status
-	// the Tenant API gives each.
-	Messages []MessageStatus
-	// Deliveries are every Delivery of those Messages, in Postgres.
-	Deliveries []e2e.Delivery
-}
-
-// MessageStatus is a Message's ID and the status the Tenant API gives it:
-// outbox, handed_off or parked (R-121).
-type MessageStatus struct {
-	ID     uuid.UUID
-	Status string
-}
-
-// finalState reads where a finished run left its Messages and Deliveries:
-// the Messages of each of its Applications, and their Deliveries, through
-// the Tenant API. The run's Tenant is new and creates every Application
-// itself, so its Applications' Messages are every Message it has.
-func finalState(ctx context.Context, obs Observations) (FinalState, error) {
-	var state FinalState
-	for _, name := range slices.Sorted(maps.Keys(obs.ApplicationIDs)) {
-		messages, err := obs.Tenant.ListMessages(ctx, obs.ApplicationIDs[name], 0)
-		if err != nil {
-			return FinalState{}, fmt.Errorf("list the messages of application %s: %w", name, err)
-		}
-		for _, m := range messages {
-			id, err := uuid.Parse(m.ID)
-			if err != nil {
-				return FinalState{}, fmt.Errorf("application %s: message ID %q: %w", name, m.ID, err)
-			}
-			state.Messages = append(state.Messages, MessageStatus{ID: id, Status: m.Status})
-		}
-	}
-	// A Message listed more than once is read once, so that CheckFinalState
-	// reports the repeat rather than duplicate Deliveries.
-	read := map[uuid.UUID]bool{}
-	for _, m := range state.Messages {
-		if read[m.ID] {
-			continue
-		}
-		read[m.ID] = true
-		// No phase is running, so a 503 here is a dispatcher still coming
-		// back from a restart: asked again, as in the phases.
-		deliveries, err := retryUnavailable(ctx, func() ([]e2e.Delivery, error) {
-			return obs.Tenant.ListDeliveries(ctx, m.ID)
-		})
-		if err != nil {
-			return FinalState{}, fmt.Errorf("list the deliveries of message %s: %w", m.ID, err)
-		}
-		state.Deliveries = append(state.Deliveries, deliveries...)
-	}
-	return state, nil
 }
