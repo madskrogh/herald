@@ -12,6 +12,8 @@ rerouted. Otherwise delete it.
 
 Closes #
 
+<!-- A PR that goes ahead of another on the same issue says "For #" instead, so the issue stays open. -->
+
 <!-- If decisions were recorded on the issue, replace this comment with a line saying so; don't repeat them. Otherwise delete it. -->
 
 ## Requirements
@@ -53,7 +55,7 @@ Never left out. Verified: what was run, and the result. Not verified: what wasn'
 **Verified**
 
 - _What was run (`make ci` on the pushed commit, integration tests by seam, a Message sent to the running stack): the result_
-- `make scenario-timing` against `origin/main`: _behaviour comparison ("no differences", or each difference with the baseline update that accepts it and the requirement that explains it), invariants, timing; a profile diff only when latency or lag differed or the PR claims a performance effect_
+- `make scenario-timing` against `origin/main`: _behaviour comparison ("no differences", or each difference with the baseline update that accepts it and the requirement that explains it), invariants, timing; a profile diff only when latency or lag differed or the PR claims a performance effect. A light PR says instead that the scenario didn't run, and why_
 
 **Not verified**
 
@@ -91,7 +93,8 @@ Every finding from the standards, spec and bug reviews. Findings the rejection r
 first, then rejected, then fixed; each group ordered by severity, most severe first, "unstated" last. Severity is High, Medium or Low as the review
 stated it. The author rates each `/code-review` finding, marked "(author)": "Medium (author)". A standards or
 spec finding without one is "unstated" (kept in the review's order). A rejection says why, and what the rejection review concluded;
-deferring to a later issue counts as rejected, with that issue's number.
+deferring to a later issue counts as rejected, with that issue's number. Until a drafted issue is filed, the Outcome starts
+"Rejected, deferred to an unfiled draft"; once it is filed, edit in the issue link in place of "an unfiled draft".
 -->
 
 | Finding | Severity | Review | Outcome |

@@ -6,16 +6,28 @@
 # else; a helper goes with either. Every other combination goes together.
 #
 # Usage: scripts/checks-apart.sh <base>
+#        scripts/checks-apart.sh --scope <base>
+#
+# With --scope it judges nothing, and prints light or full: light when every
+# file of the change is agent setup or prose, which nothing the image
+# builds, the end-to-end tests or the scenario find depends on. CI and the
+# run before a PR skip those for a light change (docs/testing.md, "CI").
 #
 # The change is what HEAD changed since its merge-base with BASE, so a
 # commit on BASE after the branch started isn't part of it. CI runs the
 # base's copy of it on every PR with BASE=HEAD^1, the main the PR's merge
 # commit was made from, so a PR is judged by the list before it.
 #
-# This is the list the job uses.
+# These are the lists the jobs use.
 set -euo pipefail
 
-base=${1:?usage: scripts/checks-apart.sh <base>}
+usage='usage: scripts/checks-apart.sh [--scope] <base>'
+scope=
+if [[ ${1-} == --scope ]]; then
+  scope=1
+  shift
+fi
+base=${1:?$usage}
 
 # kind prints what path $1 is: judge, helper, judged, or removable, a judge
 # file whose diff is a helper when it only removes lines.
@@ -79,6 +91,20 @@ kind() {
   esac
 }
 
+# light reports whether path $1 may be part of a light change. A path new to
+# the list is full, so a missing entry costs time, never a check.
+light() {
+  case $1 in
+    # Generated, so a change to it comes from what it is generated from.
+    docs/openapi/*) return 1 ;;
+    # spec/*.md isn't here: spec/spec.go embeds it, and Herald and the
+    # scenario read the limits and the span schema from it.
+    CLAUDE.md | .claude/* | .github/pull_request_template.md | docs/* | \
+      README.md | GLOSSARY.md | LICENSE) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 since=$(git merge-base "$base" HEAD 2>/dev/null) || {
   echo "checks-apart: no merge-base of HEAD and $base" >&2
   exit 2
@@ -94,26 +120,60 @@ removes_only() {
   [[ $added == 0 ]]
 }
 
+# version_only reports whether path $1 is the judge side's sqlc-generated
+# code and its change is only the version line of the generated header,
+# line 3. A sqlc upgrade changes that comment in every generated file, Herald's
+# too, and no order of PRs can keep them apart.
+version_only() {
+  case $1 in
+    internal/e2e/e2edb/*.go | internal/pgcolumns/pgcolumnsdb/*.go) ;;
+    *) return 1 ;;
+  esac
+  local line='//   sqlc v[0-9]+\.[0-9]+\.[0-9]+' diff
+  diff=$(git diff -U0 --no-renames --no-color --no-ext-diff --no-textconv "$since" HEAD -- ":(literal)$1" |
+    sed -n '/^@@/,$p')
+  [[ $diff =~ ^"@@ -3 +3 @@"[^$'\n']*$'\n'-$line$'\n'\+$line$ ]]
+}
+
+# changed prints the paths the change touches. Without rename detection, a
+# file moved counts at its old path and its new. Paths are NUL-terminated and
+# unquoted, so that each is matched as it is.
+changed() {
+  git -c core.quotePath=false diff -z --no-renames --name-only "$since" HEAD
+}
+
+if [[ $scope ]]; then
+  # A change with no files, as a diff that failed would show, is full.
+  answer=full
+  while IFS= read -r -d '' path; do
+    if ! light "$path"; then
+      answer=full
+      break
+    fi
+    answer=light
+  done < <(changed)
+  echo "$answer"
+  exit
+fi
+
 judge=()
 judged=()
-# Without rename detection, a file moved counts at its old path and its new.
-# Paths are NUL-terminated and unquoted, so that each is matched as it is.
 while IFS= read -r -d '' path; do
   case $(kind "$path") in
-    judge) judge+=("$path") ;;
+    judge) version_only "$path" || judge+=("$path") ;;
     judged) judged+=("$path") ;;
-    removable) removes_only "$path" || judge+=("$path") ;;
+    removable) removes_only "$path" || version_only "$path" || judge+=("$path") ;;
     helper) ;;
     *)
       echo "checks-apart: no kind for $path" >&2
       exit 2
       ;;
   esac
-done < <(git -c core.quotePath=false diff -z --no-renames --name-only "$since" HEAD)
+done < <(changed)
 
 if ((${#judge[@]} > 0 && ${#judged[@]} > 0)); then
   echo "checks-apart: this change changes judge files together with judged files."
-  echo "Change the judges in a PR of their own, then the rest (docs/testing.md, \"Check changes\")."
+  echo "Split it so judge and judged files are in separate PRs (docs/testing.md, \"Check changes\", has the order)."
   echo
   echo "judge files:"
   printf '  %s\n' "${judge[@]}"

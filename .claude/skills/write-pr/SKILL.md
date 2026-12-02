@@ -26,14 +26,14 @@ The reviewer works like a coach. They hold the context (the business, the users,
 - Review findings and their outcomes, with the reason given for each and the rejection review's verdict.
 - Evidence for load-bearing claims: tests, file and line, logs, queries.
 - What you ran to verify the change, with results, and what you didn't check.
-- The `report.md` of the `make scenario-timing` run against `origin/main` before the PR opened (`CLAUDE.md`, Workflow step 6), and each baseline the diff re-records.
+- The `report.md` of the `make scenario-timing` run against `origin/main` before the PR opened (`CLAUDE.md`, Workflow step 6), unless the PR is light, and each baseline the diff re-records.
 - Each review that ran: its model, its effort if it takes one, and the setup commit it ran on.
 - Whether this fixes a defect found after the pre-PR reviews: the PR that shipped it, and its trace (`CLAUDE.md`, "What the history records"). A defect that reached `main` (labelled `bug`, or with a `Regression from #<n>` trace) also needs the traffic-file case that shows it.
 - The "Raised by the human" comments on the issue.
 
 ## Shape
 
-Fill in `.github/pull_request_template.md`. `gh pr create --body` doesn't apply it, so write the filled-in template to a file and pass it with `--body-file`. Link the issue, and if decisions were recorded there, say so; don't repeat them. Delete the template's comments and any section that would be empty. Never pad. Requirements, Verification, the Review notes and the Trace always stay: Requirements is the evidence for the spec; Verification, the Review notes and the Trace are the evidence for later changes to the agent setup.
+Fill in `.github/pull_request_template.md`. `gh pr create --body` doesn't apply it, so write the filled-in template to a file and pass it with `--body-file`. Link the issue, and if decisions were recorded there, say so; don't repeat them. A PR that goes ahead of another on the same issue links it with `For #<n>` in place of `Closes` (`CLAUDE.md`, "Workflow"). Delete the template's comments and any section that would be empty. Never pad. Requirements, Verification, the Review notes and the Trace always stay: Requirements is the evidence for the spec; Verification, the Review notes and the Trace are the evidence for later changes to the agent setup.
 
 ## Requirements
 
@@ -48,7 +48,7 @@ A collapsed section with two lists, never left out:
 
 The summary line counts the Not verified items, `Verification: 2 not verified`, so a gap shows while the section is collapsed. Write 0 for "nothing".
 
-**The scenario run** is always under Verified, taken from its `report.md` (`docs/testing.md`, "The scenario report"):
+**The scenario run** of a full PR is under Verified, taken from its `report.md` (`docs/testing.md`, "The scenario report"):
 
 - **Behaviour comparison:** "no differences", or each difference with the baseline update that accepts it. Every baseline change in the diff that isn't new traffic (Herald behaving differently for the same traffic file) is explained by a requirement ID the PR adds or changes, or, for a defect fix, the requirement the fixed build now meets. A difference that no requirement explains is a gap in the spec: the baselines record what Herald does, the spec says what it must do. State it as a requirement in the same PR; prose alone doesn't explain it.
 - **Scenario invariants:** held, or each one broken.
@@ -56,7 +56,9 @@ The summary line counts the Not verified items, `Verification: 2 not verified`, 
 - **Profile diff:** only when the comparison found a difference in latency or lag, or the PR claims a performance effect. Then the relevant part of the run's profile diff (`OUT/profiles/diff.txt`), or of `make profile`'s. Otherwise leave it out.
 - **Traffic-file case:** a PR that fixes a defect that reached `main` adds the case that shows it to the traffic file (`docs/testing.md`, "Where a new check belongs"), with the baselines re-recorded from it ("How they are tied"), and names the case here. The case is the defect's Closed by in the Trace. If only a new scenario invariant can show the defect, that is a check change: it lands first, in its own PR (`CLAUDE.md`, "Checks change on their own"), and this PR names it. A defect the scenario can't reach at all (in `herald-admin`, a migration, a script) names the test that shows it instead, and says why the scenario can't.
 
-If the run didn't happen, or stopped before it finished, it goes under Not verified with the reason.
+A light PR (`scripts/checks-apart.sh --scope origin/main` prints `light`) has no scenario run and no report. In its place, Verified says the scenario didn't run because the change is only agent setup or prose, and it isn't counted as Not verified. A later push that makes the PR full takes its scenario result from CI's report.
+
+On a full PR, if the run didn't happen, or stopped before it finished, it goes under Not verified with the reason.
 
 ## The opening and plain explanation
 
@@ -122,7 +124,7 @@ Each item is a location plus what makes a mistake there costly: it can't be chan
 
 Below the table, the Claude Code version (`claude --version`): the built-in `/code-review` changes with it, and the Setup commit can't show that.
 
-**Findings table.** Every finding from the standards, spec and bug reviews. Findings the rejection review disputed come first, whether they were then fixed or settled by the human: they are where the author was wrong and only the second look caught it. Then rejected, then fixed. Within each group, most severe first, with "unstated" findings last. Each has its **Severity**: High, Medium or Low as the review stated it. `/code-review` states none, so rate each of its findings High, Medium or Low yourself and mark the rating "(author)", for example "Medium (author)". Rate no other review's findings: if a standards or spec finding has no severity, write "unstated" and keep those findings in the order the review gave them.
+**Findings table.** Every finding from the standards, spec and bug reviews. A finding deferred to a draft that isn't filed yet has an Outcome that starts "Rejected, deferred to an unfiled draft", followed by the reason and the rejection review's verdict as for any rejection. Once the issue is filed, edit those words to "Rejected, deferred to" and the issue's link. Findings the rejection review disputed come first, whether they were then fixed or settled by the human: they are where the author was wrong and only the second look caught it. Then rejected, then fixed. Within each group, most severe first, with "unstated" findings last. Each has its **Severity**: High, Medium or Low as the review stated it. `/code-review` states none, so rate each of its findings High, Medium or Low yourself and mark the rating "(author)", for example "Medium (author)". Rate no other review's findings: if a standards or spec finding has no severity, write "unstated" and keep those findings in the order the review gave them.
 
 Route rejected findings by the reason given:
 
@@ -150,7 +152,7 @@ Write "None" under a heading with nothing to list. The summary counts both, `Tra
 - Does every reassuring word have a pointer?
 - Does Verification say what wasn't checked, or "nothing"?
 - Does the Verification summary count match the Not verified list?
-- Does Verification give the scenario run's comparison, invariants and timing results, and a profile diff exactly when latency or lag differed or the PR claims a performance effect?
+- Does Verification give the scenario run's comparison, invariants and timing results, and a profile diff exactly when latency or lag differed or the PR claims a performance effect? Or, for a light PR, say that the scenario didn't run and why?
 - Is every baseline change in the diff that isn't new traffic explained by a requirement ID the PR adds or changes, or, for a defect fix, the one the fixed build now meets?
 - If the PR fixes a defect that reached `main`, does it add the traffic-file case that shows it (or name the test, when the scenario can't reach it), and name it in Verification and as the Trace's Closed by?
 - Does every review that ran have a row, including those with no findings?

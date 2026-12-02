@@ -71,8 +71,39 @@ jobs:
             scripts/checks-apart.sh HEAD^1
           fi
 
+  # Says whether a PR is light: only agent setup or prose, which skips
+  # images, e2e and scenario (docs/testing.md, "CI"). A workflow-level paths
+  # filter would skip ci too, the required check, and leave the PR unable to
+  # merge. Only on PRs: main runs every job after each merge.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      # The base's copy of the script, so a PR can't make itself light.
+      # Anything but its exact "light" is full: an error, no output, or a
+      # base whose copy has no --scope mode.
+      - id: scope
+        run: |
+          scope=full
+          if out=$(git show HEAD^1:scripts/checks-apart.sh | bash -s -- --scope HEAD^1) &&
+            [[ $out == light ]]; then
+            scope=light
+          fi
+          echo "scope=$scope" >>"$GITHUB_OUTPUT"
+
+  # The jobs below that need changes run unless it said light. !cancelled()
+  # runs them when it was skipped, as on main, or failed.
+
   # Builds each binary's image, so a change that breaks one fails its PR.
   images:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.scope != 'light' }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -84,6 +115,8 @@ jobs:
   # The end-to-end suite against the compose stack. Locally, it is `make up`
   # then `make e2e`.
   e2e:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.scope != 'light' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -113,6 +146,8 @@ jobs:
   # stacks, for the test's own 20-minute timeout to fail the run first, and
   # for those steps.
   scenario:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.scope != 'light' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

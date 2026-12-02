@@ -6,9 +6,9 @@ Herald has six kinds of tests. They differ in what they run against and in what 
 |---|---|---|---|
 | Unit | the code, in process | the expected result | `make test`, every PR |
 | Integration | real Postgres and NATS in containers | the expected result | `make test`, every PR |
-| End-to-end | the compose stack | the expected result | `make e2e`, every PR |
-| Behaviour comparison | the compose stack, under the scenario | a committed baseline, or a `main` run | `make scenario-compare` and `make scenario-timing`, every PR |
-| Scenario invariants | the compose stack, after the scenario | a rule that holds on any build | after every scenario run, every PR |
+| End-to-end | the compose stack | the expected result | `make e2e`, every full PR ("CI") |
+| Behaviour comparison | the compose stack, under the scenario | a committed baseline, or a `main` run | `make scenario-compare` and `make scenario-timing`, every full PR |
+| Scenario invariants | the compose stack, after the scenario | a rule that holds on any build | after every scenario run, every full PR |
 | Load test | the stack scaled up, under the scenario scaled up | nothing: it measures | `make loadtest`, on demand (#82) |
 
 ## Unit tests
@@ -33,7 +33,7 @@ Herald has six kinds of tests. They differ in what they run against and in what 
 - **Compare against:** the expected result for one hand-picked case per test: retries, duplicate protection, isolation between Endpoints, one Message's trace.
 - **Catch:** a rule broken in the whole system, for the case the test picks.
 - **Can't catch:** the cases nobody picked, faults in the stack, or a change in behaviour no test asserts on.
-- **Run:** `make e2e` against a stack started with `make up`, and in CI on every PR and on `main`.
+- **Run:** `make e2e` against a stack started with `make up`, and in CI on every full PR ("CI") and on `main`.
 
 ## Behaviour comparison
 
@@ -41,7 +41,7 @@ Herald has six kinds of tests. They differ in what they run against and in what 
 - **Compare against:** a committed baseline for what doesn't depend on the machine, and a run of the `main` build on the same runner for timing. A recording keeps whatever the recorded build did, bugs included.
 - **Catch:** any change in behaviour, intended or not, for the inputs in the traffic file. An intended change shows up as a baseline diff the reviewer approves.
 - **Can't catch:** a bug the baseline already holds, or inputs the traffic file doesn't have. It says that behaviour changed, not that it is right.
-- **Run:** `make scenario-compare` compares with the committed baselines; `make scenario-record` records new ones from the traffic file the baseline names. `make scenario-timing BASE=<checkout>` runs the scenario on this checkout's stack and the base checkout's at the same time, compares the timing, and is also `make scenario-compare` for this checkout. CI runs `make scenario-timing` on every PR, with `main` as the base, and on `main` after each merge, with the `main` before it.
+- **Run:** `make scenario-compare` compares with the committed baselines; `make scenario-record` records new ones from the traffic file the baseline names. `make scenario-timing BASE=<checkout>` runs the scenario on this checkout's stack and the base checkout's at the same time, compares the timing, and is also `make scenario-compare` for this checkout. CI runs `make scenario-timing` on every full PR, with `main` as the base, and on `main` after each merge, with the `main` before it.
 
 ### The two witnesses
 
@@ -80,7 +80,7 @@ The comparison rests on two committed files, an input and an output.
 - **Compare against:** the spec's requirements. There is no baseline, and a check changes only when its requirement does.
 - **Catch:** a rule broken anywhere in the traffic, including while faults run, where the end-to-end tests don't look. A failure names what broke: the Delivery, Message, span or goroutine stack, and the rule.
 - **Can't catch:** wrong behaviour that breaks no stated rule, which is what the comparison is for. Every check fails on missing data, so a check can't pass on nothing; but a rule nobody wrote down isn't checked.
-- **Run:** after every scenario run, in the same `make scenario-compare`, `make scenario-record` or `make scenario-timing` (on the candidate's run only), so on every PR.
+- **Run:** after every scenario run, in the same `make scenario-compare`, `make scenario-record` or `make scenario-timing` (on the candidate's run only), so on every full PR.
 
 ## The scenario report
 
@@ -97,7 +97,7 @@ A run that stops before it finishes still writes the report: it says why the run
 A rule that forbids changes going together does so only when the combination is a real risk to trusting the change. There is one: a change to Herald shipping beside a looser judge of it, such as a margin loosened beside the change that would have failed it. So the files are of three kinds, and a PR never changes a judge file together with a judged file. Every other combination goes together.
 
 - **Judge files** decide whether a change is good, or run what does.
-- **Helpers** go with either, because changing them can't make a check pass: the checks' own unit tests, which a span schema change breaks, and which are kept out of the scenario run's binary by keeping the tests that judge Herald in a package of their own; and a diff that only removes lines from the column list, the harness schema's existing SQL files, or the models sqlc generates from them, which leaves the harness fewer columns to write. The rest of the scenario's package is not, since it is built into the run's binary, where an `init()` could loosen a margin; nor is a read or a fault: a read that drops a repeat hides a duplicate, and a fault that doesn't happen leaves untested what it was there to test. Nor is a line removed from a check query, which can widen what it lets through.
+- **Helpers** go with either, because changing them can't make a check pass: the checks' own unit tests, which a span schema change breaks, and which are kept out of the scenario run's binary by keeping the tests that judge Herald in a package of their own; a diff that only removes lines from the column list, the harness schema's existing SQL files, or the models sqlc generates from them, which leaves the harness fewer columns to write; and a diff to the judge side's sqlc-generated code that changes only the version line of the generated header, a comment, as a sqlc upgrade does. The rest of the scenario's package is not, since it is built into the run's binary, where an `init()` could loosen a margin; nor is a read or a fault: a read that drops a repeat hides a duplicate, and a fault that doesn't happen leaves untested what it was there to test. Nor is a line removed from a check query, which can widen what it lets through.
 - **Judged files** are everything else, Herald first. The three baselines are judged files: a PR re-records them with the change that moves them.
 
 `kind()` in `scripts/checks-apart.sh` is the list, with each file's reason. Not everything that feeds the checks is a judge file yet: the end-to-end harness's own Go code, which reads through the Tenant API, loads the check queries and checks spans against the span schema, and the other packages built into the scenario run's binary, are still judged files.
@@ -105,7 +105,7 @@ A rule that forbids changes going together does so only when the combination is 
 - **The job.** On every PR, CI runs `scripts/checks-apart.sh`, which fails when the PR changes a judge file together with a judged file, and lists both sets. A file renamed counts at both paths. CI runs `main`'s copy of the script, so a PR that changes the list is judged by the list before it. Run it before pushing with `scripts/checks-apart.sh origin/main`.
 - **A change that needs a new or changed check** is two PRs: the judge first, then the change. A column for the column list is added by a migration first, then named in the list. A column dropped may leave the list in the PR whose migration drops it, since the list's diff only removes lines, or before it.
 - **A rename** the checks must follow at once, such as a span attribute or a column, which Herald writes and the check queries read, is three PRs: Herald writes both names; then the checks read the new one; then Herald drops the old. The third only removes the old name from judge files, so it may ride with later work.
-- **A tool version tied to generated code.** sqlc is pinned in `go.mod`, and its version is in the header of every file it generates, the harness's as well as Herald's. Upgrading it changes judge and judged files together, so the job fails it, in any order of PRs.
+- **A tool version tied to generated code.** sqlc is pinned in `go.mod`, and its version is in the header of every file it generates, the harness's as well as Herald's, so an upgrade changes judge and judged files together. It passes while the judge side's generated code changes only that header line, from one released version (`vX.Y.Z`) to another. An upgrade that changes any other judge-side line fails the job in any order of PRs, and a person merges it past the failed job.
 
 ## Load test
 
@@ -121,7 +121,9 @@ Not a test, and not a gate: CPU time on a small, I/O-bound scenario is noise. `m
 
 ## CI
 
-On every PR: the check-changes job (above), which keeps a change to a judge file out of a PR that changes a judged file. On every PR, and on `main` after each merge: `make ci` (`golangci-lint`, `go test -race` with the unit and integration tests, `buf lint`, `buf breaking` against `main`, and a check that the sqlc and protobuf generated code is up to date), a Docker image build for each service, the end-to-end tests against the compose stack, and `make scenario-timing`: the behaviour comparison and the scenario invariants on the candidate's stack, with the base build's stack running the scenario beside it for the timing comparison. The scenario report (above) is on the run's page. On a failure, the services' logs, the report, the profiles and both runs' spans are uploaded with the run. `.github/workflows/ci.yml` is the record.
+On every PR: the check-changes job (above), which keeps a change to a judge file out of a PR that changes a judged file. A PR is **light** when every file it changes is agent setup or prose: nothing it changes can change what the image builds, the end-to-end tests or the scenario find. `scripts/checks-apart.sh --scope <base>` prints `light` or `full`, and is the one list of light paths; a path it doesn't name is full. A light PR skips those three jobs. CI runs the base's copy of the script, so a PR can't make itself light, and anything but its exact `light` runs them.
+
+On every PR, light or full, and on `main` after each merge: `make ci` (`golangci-lint`, `go test -race` with the unit and integration tests, `buf lint`, `buf breaking` against `main`, and a check that the sqlc and protobuf generated code is up to date). On every full PR, and on `main` after each merge: a Docker image build for each service, the end-to-end tests against the compose stack, and `make scenario-timing`: the behaviour comparison and the scenario invariants on the candidate's stack, with the base build's stack running the scenario beside it for the timing comparison. The scenario report (above) is on the run's page. On a failure, the services' logs, the report, the profiles and both runs' spans are uploaded with the run. `.github/workflows/ci.yml` is the record.
 
 ## Where a new check belongs
 
