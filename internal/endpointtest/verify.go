@@ -43,13 +43,15 @@ func Verify(secret string, h http.Header, body []byte, now time.Time) error {
 		return errors.New("signing secret lacks the whsec_ prefix")
 	}
 	key, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(key) == 0 {
+	// Standard Webhooks, which R-42 follows, takes a key of 24 to 64 bytes.
+	if err != nil || len(key) < 24 || len(key) > 64 {
 		// Neither the secret nor the decoding error, which may quote it.
-		return errors.New("signing secret holds no base64 key")
+		return errors.New("signing secret holds no base64 key of 24 to 64 bytes")
 	}
 	id := h.Get("webhook-id")
-	if id == "" {
-		return errors.New("no webhook-id")
+	// A "." would let another ID and body give the same signed content.
+	if id == "" || strings.Contains(id, ".") {
+		return fmt.Errorf("webhook-id %q is empty or holds a dot", id)
 	}
 	timestamp := h.Get("webhook-timestamp")
 	unix, err := strconv.ParseInt(timestamp, 10, 64)

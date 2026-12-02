@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"time"
 	"uuid"
 
@@ -291,53 +290,6 @@ func (t *Tenant) WaitMessageStatus(ctx context.Context, messageID, want string) 
 	return status, nil
 }
 
-// Message is what the Tenant API's list Messages call gives of a Message:
-// its ID, and its status, outbox, handed_off or parked (R-121).
-type Message struct {
-	ID     string
-	Status string
-}
-
-// ListMessages lists the Messages of an Application, in the order the Tenant
-// API returns them (R-123), asking for pageSize at a time and following
-// next_page_token to the last page (R-24). A pageSize of 0 lets Herald
-// choose (R-25). It fails if a page's next_page_token is the token that
-// asked for it, which would never reach the last page.
-func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSize int) ([]Message, error) {
-	path := "/v1/applications/" + applicationID + "/messages"
-	var messages []Message
-	pageToken := ""
-	for {
-		query := url.Values{}
-		if pageSize != 0 {
-			query.Set("page_size", strconv.Itoa(pageSize))
-		}
-		if pageToken != "" {
-			query.Set("page_token", pageToken)
-		}
-		var resp struct {
-			Messages []struct {
-				ID     string `json:"id"`
-				Status string `json:"status"`
-			} `json:"messages"`
-			NextPageToken string `json:"next_page_token"`
-		}
-		if err := t.request(ctx, http.MethodGet, path, query, nil, nil, &resp); err != nil {
-			return nil, err
-		}
-		for _, m := range resp.Messages {
-			messages = append(messages, Message(m))
-		}
-		switch resp.NextPageToken {
-		case "":
-			return messages, nil
-		case pageToken:
-			return nil, fmt.Errorf("GET %s: page_token %q returned itself as next_page_token", path, pageToken)
-		}
-		pageToken = resp.NextPageToken
-	}
-}
-
 // WaitFinishedDeliveries waits until the Tenant API lists Deliveries for the
 // Message and none is pending, and returns them.
 func (t *Tenant) WaitFinishedDeliveries(ctx context.Context, messageID uuid.UUID) ([]Delivery, error) {
@@ -412,16 +364,6 @@ func (t *Tenant) request(ctx context.Context, method, path string, query url.Val
 		return fmt.Errorf("%s %s: decode response: %w", method, path, err)
 	}
 	return nil
-}
-
-// StatusError is the error for a response with any status but 200 OK.
-type StatusError struct {
-	Code int
-	Body []byte
-}
-
-func (e *StatusError) Error() string {
-	return fmt.Sprintf("%d %s: %s", e.Code, http.StatusText(e.Code), e.Body)
 }
 
 // post POSTs body to target with the given header, and returns the response

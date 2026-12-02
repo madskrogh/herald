@@ -1,9 +1,11 @@
 package endpointtest_test
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,7 +61,11 @@ func signingVectors(t *testing.T, id string) []signingVector {
 				signature: cell("`webhook-signature`"),
 			}
 			for _, s := range strings.Split(secrets, ", ") {
-				v.secrets = append(v.secrets, strings.Trim(s, "`"))
+				secret, ok := spec.Backticked(s)
+				if !ok {
+					t.Fatalf("%s line %d: secret %q is not one value in backticks", id, r.Line, s)
+				}
+				v.secrets = append(v.secrets, secret)
 			}
 			unix, err := strconv.ParseInt(v.timestamp, 10, 64)
 			if err != nil {
@@ -90,6 +96,13 @@ func TestVerifyAcceptsTheSpecsSignatures(t *testing.T) {
 	}
 }
 
+// errBadSecret and errBadID stand for the rejections of a secret or an ID
+// that Standard Webhooks doesn't allow, which Verify gives no error value.
+var (
+	errBadSecret = errors.New("rejected for its secret")
+	errBadID     = errors.New("rejected for its webhook-id")
+)
+
 // TestVerifyRejects changes one thing at a time in the first vector of R-42,
 // which each change makes break R-42.
 func TestVerifyRejects(t *testing.T) {
@@ -112,6 +125,9 @@ func TestVerifyRejects(t *testing.T) {
 		{"secret without whsec_", func(in *input) { in.secret = strings.TrimPrefix(in.secret, "whsec_") }, nil},
 		{"secret not base64", func(in *input) { in.secret = "whsec_!" }, nil},
 		{"secret with no key", func(in *input) { in.secret = "whsec_" }, nil},
+		{"23-byte key", func(in *input) { in.secret = "whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 23)) }, errBadSecret},
+		{"65-byte key", func(in *input) { in.secret = "whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 65)) }, errBadSecret},
+		{"id with a dot", func(in *input) { in.header.Set("webhook-id", "a.b") }, errBadID},
 		{"body changed", func(in *input) { in.body += " " }, endpointtest.ErrNoMatchingSignature},
 		{"id changed", func(in *input) { in.header.Set("webhook-id", v.id+"x") }, endpointtest.ErrNoMatchingSignature},
 		{"no id", func(in *input) { in.header.Del("webhook-id") }, nil},
@@ -135,9 +151,43 @@ func TestVerifyRejects(t *testing.T) {
 			switch {
 			case err == nil:
 				t.Error("Verify = nil, want an error")
+			case errors.Is(tt.want, errBadSecret) || errors.Is(tt.want, errBadID):
+				// Rejected for what it is, not for the signature no longer
+				// matching.
+				if errors.Is(err, endpointtest.ErrNoMatchingSignature) {
+					t.Errorf("Verify = %v, want it %v", err, tt.want)
+				}
 			case tt.want != nil && !errors.Is(err, tt.want):
 				t.Errorf("Verify = %v, want %v", err, tt.want)
 			}
 		})
 	}
+}
+
+// FuzzVerify checks that Verify accepts an Attempt only when its webhook-id,
+// webhook-timestamp and body are exactly those of R-42's first vector and
+// one of the space-separated signatures is exactly the vector's, and that no
+// input makes it panic.
+func FuzzVerify(f *testing.F) {
+	const (
+		secret    = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+		id        = "msg_p5jXN8AQM9LWM0D4loKWxJek"
+		timestamp = "1614265330"
+		body      = `{"test": 2432232314}`
+		signature = "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+	)
+	f.Add(id, timestamp, signature, body)
+	f.Add(id, timestamp, "v1,x  "+signature, body)
+	f.Add(id+".1614265330", timestamp, signature, body)
+	f.Add("", "+1", ",,,", "")
+	f.Fuzz(func(t *testing.T, gotID, gotTimestamp, gotSignature, gotBody string) {
+		h := signingVector{id: gotID, timestamp: gotTimestamp, signature: gotSignature}.header()
+		err := endpointtest.Verify(secret, h, []byte(gotBody), time.Unix(1614265330, 0))
+
+		valid := gotID == id && gotTimestamp == timestamp && gotBody == body &&
+			slices.Contains(strings.Split(gotSignature, " "), signature)
+		if valid != (err == nil) {
+			t.Errorf("Verify(%q, %q, %q, %q) = %v, want valid %t", gotID, gotTimestamp, gotSignature, gotBody, err, valid)
+		}
+	})
 }

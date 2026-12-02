@@ -1,8 +1,8 @@
 package e2e
 
 // The reads the scenario's checks rest on, besides its spans (queries.go):
-// the Tenant API's lists of Deliveries and Attempts, and the services'
-// goroutine profiles. They make their requests with code of their own, here,
+// the Tenant API's lists of Messages, Deliveries and Attempts, and the
+// services' goroutine profiles. They make their requests with code of their own, here,
 // not with the end-to-end helpers' request code, so that a change to a
 // helper can't change what a check sees.
 
@@ -22,6 +22,16 @@ import (
 // with the Stack's client, so CloseIdleConnections closes its connections
 // too.
 var readClient = &http.Client{Timeout: 30 * time.Second}
+
+// StatusError is the error for a response with any status but 200 OK.
+type StatusError struct {
+	Code int
+	Body []byte
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%d %s: %s", e.Code, http.StatusText(e.Code), e.Body)
+}
 
 // send sends req and returns the response body, or a *StatusError for any
 // status but 200 OK.
@@ -61,6 +71,43 @@ func (t *Tenant) get(ctx context.Context, path string, query url.Values, resp an
 		return fmt.Errorf("GET %s: decode response: %w", path, err)
 	}
 	return nil
+}
+
+// Message is what the Tenant API's list Messages call gives of a Message:
+// its ID, and its status, outbox, handed_off or parked (R-121).
+type Message struct {
+	ID     string
+	Status string
+}
+
+// ListMessages lists the Messages of an Application, in the order the Tenant
+// API returns them (R-123), asking for pageSize at a time and following
+// next_page_token to the last page (R-24). A pageSize of 0 lets Herald
+// choose (R-25). It fails if a page's next_page_token is the token that
+// asked for it.
+func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSize int) ([]Message, error) {
+	path := "/v1/applications/" + applicationID + "/messages"
+	var messages []Message
+	err := t.eachPage(path, func(query url.Values) (string, error) {
+		if pageSize != 0 {
+			query.Set("page_size", strconv.Itoa(pageSize))
+		}
+		var resp struct {
+			Messages []struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"messages"`
+			NextPageToken string `json:"next_page_token"`
+		}
+		if err := t.get(ctx, path, query, &resp); err != nil {
+			return "", err
+		}
+		for _, m := range resp.Messages {
+			messages = append(messages, Message(m))
+		}
+		return resp.NextPageToken, nil
+	})
+	return messages, err
 }
 
 // DeliveryState is a Delivery's state, as the Delivery API gives it.
