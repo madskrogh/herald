@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -57,39 +58,90 @@ func TestRunBinaryHoldsOnlyTheHarness(t *testing.T) {
 	out := goOutput("list", "-race", "-deps", "-test", "-json=ImportPath,Standard,Dir,Module", ".")
 	var listed []string
 	for dec := json.NewDecoder(bytes.NewReader(out)); dec.More(); {
-		var pkg struct {
-			ImportPath, Dir string
-			Standard        bool
-			Module          *struct {
-				Path    string
-				Replace *struct{ Path string }
-			}
-		}
+		var pkg listedPackage
 		if err := dec.Decode(&pkg); err != nil {
 			t.Fatalf("go list: %v", err)
 		}
-		// A package built for a test is listed as "path [binary]", and the
-		// external tests and the binary as path_test and path.test.
-		path, _, _ := strings.Cut(pkg.ImportPath, " ")
-		listed = append(listed, path)
-		switch {
-		case pkg.Standard:
-		case pkg.Module == nil:
-			t.Errorf("the run's binary holds %s, of no module", path)
-		case pkg.Module.Path == module:
-			if !slices.Contains(harness, strings.TrimSuffix(strings.TrimSuffix(path, ".test"), "_test")) {
-				t.Errorf("the run's binary holds %s, which isn't one of the harness's packages", path)
-			}
-		case !slices.Contains(thirdParty, pkg.Module.Path):
-			t.Errorf("the run's binary holds %s, of %s, which isn't an allowed module", path, pkg.Module.Path)
-		case pkg.Module.Replace != nil:
-			t.Errorf("the run's binary holds %s, of %s, which is replaced by %s", path, pkg.Module.Path, pkg.Module.Replace.Path)
-		case !strings.HasPrefix(pkg.Dir, modCache):
-			t.Errorf("the run's binary holds %s from %s, not from the module cache", path, pkg.Dir)
+		listed = append(listed, pkg.path())
+		if why := notAllowed(pkg, modCache); why != "" {
+			t.Errorf("the run's binary holds %s, %s", pkg.path(), why)
 		}
 	}
 	// So that the test can't pass on nothing.
 	if !slices.Contains(listed, module+"/internal/e2e") {
 		t.Fatalf("go list didn't list the harness's packages: %q", listed)
+	}
+}
+
+// listedPackage is what go list says of a package.
+type listedPackage struct {
+	ImportPath, Dir string
+	Standard        bool
+	Module          *listedModule
+}
+
+type listedModule struct {
+	Path    string
+	Replace *struct{ Path string }
+}
+
+// path returns the package's import path. go list gives a package built for
+// a test as "path [binary]".
+func (p listedPackage) path() string {
+	path, _, _ := strings.Cut(p.ImportPath, " ")
+	return path
+}
+
+// notAllowed returns why the run's binary may not hold pkg, or "" if it may.
+// modCache is where downloaded modules are.
+func notAllowed(pkg listedPackage, modCache string) string {
+	switch {
+	case pkg.Standard:
+	case pkg.Module == nil:
+		return "of no module"
+	case pkg.Module.Path == module:
+		// The external tests and the test binary are path_test and path.test.
+		if !slices.Contains(harness, strings.TrimSuffix(strings.TrimSuffix(pkg.path(), ".test"), "_test")) {
+			return "which isn't one of the harness's packages"
+		}
+	case !slices.Contains(thirdParty, pkg.Module.Path):
+		return "of " + pkg.Module.Path + ", which isn't an allowed module"
+	case pkg.Module.Replace != nil:
+		return "of " + pkg.Module.Path + ", which is replaced by " + pkg.Module.Replace.Path
+	case !strings.HasPrefix(pkg.Dir, modCache+string(filepath.Separator)):
+		return "from " + pkg.Dir + ", not from the module cache"
+	}
+	return ""
+}
+
+// TestNotAllowed shows that each kind of package the run's binary may not
+// hold is reported, and that those it may aren't.
+func TestNotAllowed(t *testing.T) {
+	t.Parallel()
+	const cache = "/cache"
+	herald := &listedModule{Path: module}
+	pgx := &listedModule{Path: "github.com/jackc/pgx/v5"}
+	tests := []struct {
+		name    string
+		pkg     listedPackage
+		allowed bool
+	}{
+		{"standard library", listedPackage{ImportPath: "fmt", Standard: true}, true},
+		{"a harness package's test", listedPackage{ImportPath: module + "/internal/scenario/judge_test [x.test]", Module: herald}, true},
+		{"an allowed module", listedPackage{ImportPath: pgx.Path, Dir: cache + "/pgx", Module: pgx}, true},
+		{"Herald's spec", listedPackage{ImportPath: module + "/spec", Module: herald}, false},
+		{"Herald's signing", listedPackage{ImportPath: module + "/internal/signing", Module: herald}, false},
+		{"no module", listedPackage{ImportPath: "x"}, false},
+		{"another module", listedPackage{ImportPath: "example.com/x", Dir: cache + "/x", Module: &listedModule{Path: "example.com/x"}}, false},
+		{"a replaced module", listedPackage{ImportPath: pgx.Path, Dir: cache + "/fork", Module: &listedModule{Path: pgx.Path, Replace: &struct{ Path string }{"example.com/fork"}}}, false},
+		{"a vendored module", listedPackage{ImportPath: pgx.Path, Dir: "/checkout/vendor/pgx", Module: pgx}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if why := notAllowed(tt.pkg, cache); (why == "") != tt.allowed {
+				t.Errorf("notAllowed = %q, want allowed %t", why, tt.allowed)
+			}
+		})
 	}
 }

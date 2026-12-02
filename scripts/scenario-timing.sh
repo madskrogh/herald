@@ -5,8 +5,8 @@
 # behaviour comparison and its invariants, as in `make scenario-compare`.
 # One report holds all three.
 #
-# Run from the checkout's root, through `make scenario-timing` or directly, as
-# CI does: this checkout's stack is the candidate, and BASE's the base. Both stacks must be up (make up), and
+# Run from the checkout's root, through `make scenario-timing` or directly,
+# as CI does: this checkout's stack is the candidate, and BASE's the base. Both stacks must be up (make up), and
 # nothing else may use them meanwhile. Both runs are this checkout's
 # scenario, from this checkout's traffic file; only the build under it
 # differs.
@@ -63,6 +63,13 @@ profile_duration=${PROFILE_DURATION:-60}
 # isn't up stops the script here, naming what's missing.
 base_env=$(./scripts/stack-env.sh "$base")
 candidate_env=$(./scripts/stack-env.sh "$here")
+# They go before the test binary, where any other word would replace it.
+for settings in "$base_env" "$candidate_env"; do
+  if grep -qvE '^(HERALD_[A-Z0-9_]+=[^[:space:]]*)?$' <<<"$settings"; then
+    echo "scenario-timing: stack-env.sh printed a line that isn't a HERALD_ setting" >&2
+    exit 1
+  fi
+done
 
 # setting prints the value of variable $2 in $1, a stack's settings.
 setting() {

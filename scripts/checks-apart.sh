@@ -78,7 +78,9 @@ kind() {
     internal/e2e/queries.go | internal/e2e/reads.go | internal/e2e/schema.go) echo judge ;;
     # The span schema's checker, the fake Endpoints, which record what the
     # checks judge and verify its signatures, and the parser that reads the
-    # spec's tables for them. All are built into the run's binary.
+    # spec's tables for them. All are built into the run's binary. Their
+    # tests aren't, but are judge files too: the parser's tests hold the
+    # spec to its conventions.
     internal/spanschema/* | internal/endpointtest/* | internal/spec/*) echo judge ;;
     # The code that holds Herald's migrations to the column list.
     internal/pgcolumns/*) echo judge ;;

@@ -656,6 +656,45 @@ func TestEmbeddedFilesAreNeverLight(t *testing.T) {
 	}
 }
 
+// TestScenarioScriptsRefuseAnythingButSettings checks that the scripts that
+// run the scenario take only HERALD_ settings from stack-env.sh, a judged
+// file. They put its output before the command that runs the tests, where
+// any other word would replace that command or change how it runs.
+func TestScenarioScriptsRefuseAnythingButSettings(t *testing.T) {
+	t.Parallel()
+	for _, script := range []string{"scenario.sh", "scenario-timing.sh"} {
+		for _, line := range []string{"true", "GOFLAGS=-short", "HERALD_E2E_API_URL=x true"} {
+			t.Run(script+"/"+line, func(t *testing.T) {
+				t.Parallel()
+				source, err := os.ReadFile(script)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dir := t.TempDir()
+				scripts := filepath.Join(dir, "scripts")
+				if err := os.Mkdir(scripts, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for name, content := range map[string]string{
+					script:         string(source),
+					"stack-env.sh": "#!/usr/bin/env bash\necho '" + line + "'\n",
+				} {
+					if err := os.WriteFile(filepath.Join(scripts, name), []byte(content), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				cmd := exec.CommandContext(t.Context(), "./scripts/"+script, ".")
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "BASE=.", "OUT=out")
+				out, err := cmd.CombinedOutput()
+				if err == nil || !strings.Contains(string(out), "isn't a HERALD_ setting") {
+					t.Errorf("%s: err = %v, want it to refuse %q\n%s", script, err, line, out)
+				}
+			})
+		}
+	}
+}
+
 // TestCIChangesStep runs the shell of ci.yml's changes step, which runs the
 // base's copy of checks-apart.sh: only its exact "light" skips jobs.
 func TestCIChangesStep(t *testing.T) {

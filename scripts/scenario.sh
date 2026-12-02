@@ -18,6 +18,11 @@ checkout=${1:?usage: scenario.sh <checkout> [<test binary argument>...]}
 shift
 
 stackenv=$("$(dirname "$0")/stack-env.sh" "$checkout")
+# They go before the command below, where any other word would replace it.
+if grep -qvE '^(HERALD_[A-Z0-9_]+=[^[:space:]]*)?$' <<<"$stackenv"; then
+  echo "scenario: stack-env.sh printed a line that isn't a HERALD_ setting" >&2
+  exit 1
+fi
 
 out=()
 if [ -n "${OUT:-}" ]; then
