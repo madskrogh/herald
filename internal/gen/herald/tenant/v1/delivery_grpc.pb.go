@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	DeliveryService_ListDeliveries_FullMethodName = "/herald.tenant.v1.DeliveryService/ListDeliveries"
 	DeliveryService_ListAttempts_FullMethodName   = "/herald.tenant.v1.DeliveryService/ListAttempts"
+	DeliveryService_ReplayDelivery_FullMethodName = "/herald.tenant.v1.DeliveryService/ReplayDelivery"
 )
 
 // DeliveryServiceClient is the client API for DeliveryService service.
@@ -28,9 +29,9 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // DeliveryService says what became of a Message at each of its Endpoints: a
-// Delivery's state, and the Attempts made for it. Herald reads them from
-// the dispatchers, so a call fails with UNAVAILABLE (503 over REST) when
-// none answers.
+// Delivery's state, and the Attempts made for it. It also replays a Delivery.
+// Herald reads and changes them at the dispatchers, so a call fails with
+// UNAVAILABLE (503 over REST) when none answers.
 type DeliveryServiceClient interface {
 	// ListDeliveries returns a Message's Deliveries, in ascending ID order,
 	// each with its state. A Message has Deliveries once it is handed off:
@@ -38,6 +39,14 @@ type DeliveryServiceClient interface {
 	ListDeliveries(ctx context.Context, in *ListDeliveriesRequest, opts ...grpc.CallOption) (*ListDeliveriesResponse, error)
 	// ListAttempts returns a Delivery's Attempts, oldest first.
 	ListAttempts(ctx context.Context, in *ListAttemptsRequest, opts ...grpc.CallOption) (*ListAttemptsResponse, error)
+	// ReplayDelivery sends a Delivery's Message to its Endpoint again, on a
+	// fresh retry schedule with the same webhook-id, signed with the
+	// Endpoint's current signing secrets. Only a Delivery that succeeded or
+	// failed may be replayed: a pending one, and one whose Message is too
+	// close to the end of its retention for a full retry schedule to finish,
+	// fail with FAILED_PRECONDITION (422 over REST). The Delivery goes back to
+	// pending, and its earlier Attempts stay.
+	ReplayDelivery(ctx context.Context, in *ReplayDeliveryRequest, opts ...grpc.CallOption) (*ReplayDeliveryResponse, error)
 }
 
 type deliveryServiceClient struct {
@@ -68,14 +77,24 @@ func (c *deliveryServiceClient) ListAttempts(ctx context.Context, in *ListAttemp
 	return out, nil
 }
 
+func (c *deliveryServiceClient) ReplayDelivery(ctx context.Context, in *ReplayDeliveryRequest, opts ...grpc.CallOption) (*ReplayDeliveryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReplayDeliveryResponse)
+	err := c.cc.Invoke(ctx, DeliveryService_ReplayDelivery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DeliveryServiceServer is the server API for DeliveryService service.
 // All implementations must embed UnimplementedDeliveryServiceServer
 // for forward compatibility.
 //
 // DeliveryService says what became of a Message at each of its Endpoints: a
-// Delivery's state, and the Attempts made for it. Herald reads them from
-// the dispatchers, so a call fails with UNAVAILABLE (503 over REST) when
-// none answers.
+// Delivery's state, and the Attempts made for it. It also replays a Delivery.
+// Herald reads and changes them at the dispatchers, so a call fails with
+// UNAVAILABLE (503 over REST) when none answers.
 type DeliveryServiceServer interface {
 	// ListDeliveries returns a Message's Deliveries, in ascending ID order,
 	// each with its state. A Message has Deliveries once it is handed off:
@@ -83,6 +102,14 @@ type DeliveryServiceServer interface {
 	ListDeliveries(context.Context, *ListDeliveriesRequest) (*ListDeliveriesResponse, error)
 	// ListAttempts returns a Delivery's Attempts, oldest first.
 	ListAttempts(context.Context, *ListAttemptsRequest) (*ListAttemptsResponse, error)
+	// ReplayDelivery sends a Delivery's Message to its Endpoint again, on a
+	// fresh retry schedule with the same webhook-id, signed with the
+	// Endpoint's current signing secrets. Only a Delivery that succeeded or
+	// failed may be replayed: a pending one, and one whose Message is too
+	// close to the end of its retention for a full retry schedule to finish,
+	// fail with FAILED_PRECONDITION (422 over REST). The Delivery goes back to
+	// pending, and its earlier Attempts stay.
+	ReplayDelivery(context.Context, *ReplayDeliveryRequest) (*ReplayDeliveryResponse, error)
 	mustEmbedUnimplementedDeliveryServiceServer()
 }
 
@@ -98,6 +125,9 @@ func (UnimplementedDeliveryServiceServer) ListDeliveries(context.Context, *ListD
 }
 func (UnimplementedDeliveryServiceServer) ListAttempts(context.Context, *ListAttemptsRequest) (*ListAttemptsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAttempts not implemented")
+}
+func (UnimplementedDeliveryServiceServer) ReplayDelivery(context.Context, *ReplayDeliveryRequest) (*ReplayDeliveryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReplayDelivery not implemented")
 }
 func (UnimplementedDeliveryServiceServer) mustEmbedUnimplementedDeliveryServiceServer() {}
 func (UnimplementedDeliveryServiceServer) testEmbeddedByValue()                         {}
@@ -156,6 +186,24 @@ func _DeliveryService_ListAttempts_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DeliveryService_ReplayDelivery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReplayDeliveryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DeliveryServiceServer).ReplayDelivery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DeliveryService_ReplayDelivery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DeliveryServiceServer).ReplayDelivery(ctx, req.(*ReplayDeliveryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DeliveryService_ServiceDesc is the grpc.ServiceDesc for DeliveryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -170,6 +218,10 @@ var DeliveryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListAttempts",
 			Handler:    _DeliveryService_ListAttempts_Handler,
+		},
+		{
+			MethodName: "ReplayDelivery",
+			Handler:    _DeliveryService_ReplayDelivery_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

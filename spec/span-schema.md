@@ -16,7 +16,8 @@ Each span is one wide span: it carries everything known at that point, so a ques
 | `store_deliveries` | herald-dispatcher | `handoff` | may | | A dispatcher storing one Message's Deliveries from a Batch, in the Message's trace. Each Delivery keeps its context, so that every Attempt for it is its child. A Message handed off without trace context starts a trace of its own. |
 | `read_deliveries` | herald-dispatcher | `tenant_api.call` | may | | A dispatcher reading a Message's Deliveries for a list Deliveries call ([R-130](observability.md#r-130--implemented)), in the call's trace, so a slow or failing read shows which side it was on. |
 | `read_attempts` | herald-dispatcher | `tenant_api.call` | may | | A dispatcher reading a Delivery's Attempts for a list Attempts call, in the call's trace. |
-| `attempt` | herald-dispatcher | `store_deliveries` | may | | One Attempt, a child of the span that stored its Delivery, however much later and on whichever dispatcher it runs. A Delivery stored before Deliveries kept their trace context starts a trace of its own for each Attempt. |
+| `replay_delivery` | herald-dispatcher | `tenant_api.call` | may | `tenant_api.call` | A dispatcher replaying a Delivery for a replay call ([R-135](observability.md#r-135--implemented)), in the call's trace, which is not the Message's: it links to the `tenant_api.call` of the call that created the Message, so a replay can be followed back to it. It has no link for a Message stored without trace context. |
+| `attempt` | herald-dispatcher | `store_deliveries`, `replay_delivery` | may | | One Attempt, a child of the span that stored its Delivery, or of the one that replayed it for an Attempt of a replay, however much later and on whichever dispatcher it runs. A Delivery stored before Deliveries kept their trace context starts a trace of its own for each Attempt of its original schedule. |
 
 ## Attributes
 
@@ -30,7 +31,8 @@ Every value is text in the store, where checks and people read it ([ADR 0006](..
 | `herald.endpoint_id` | uuid | never | The Endpoint an Attempt went to, so a query reads one Endpoint's Attempts. |
 | `herald.message_id` | uuid | never | The Message, so a query finds its trace from the ID the Tenant API returned. |
 | `herald.delivery_id` | uuid | never | The Delivery an Attempt was for, so a query reads one Delivery's Attempts in order, as its retries. |
-| `herald.attempt` | int | never | Which of its Delivery's Attempts this is, counted from 1, so retries are told from first Attempts. |
+| `herald.attempt` | int | never | Which of its schedule's Attempts this is, counted from 1, so retries are told from first Attempts. |
+| `herald.replay` | int | never | The replay an Attempt belongs to, `0` for its Delivery's original schedule, so replays are counted, and their success rate read apart from first schedules. On `replay_delivery`, the replay it started, `0` when it started none. |
 | `herald.outcome` | string | never | How the span's work ended. Its values are listed for each span below, so Attempts and handoffs are counted by outcome. |
 | `herald.status_code` | int | never | An Attempt's response status, or 0 if there was no response. |
 | `herald.latency_ms` | int | never | How long an Attempt's request took, up to the response headers or the error, in milliseconds: the Attempt latency the behaviour comparison reads. It leaves out recording the Attempt, which the span's duration includes. |
@@ -51,7 +53,8 @@ A span carries exactly these attributes.
 | `store_deliveries` | `herald.tenant_id`, `herald.application_id`, `herald.message_id`, `herald.batch_size`, `herald.delivery_count`, `herald.outcome`, `herald.error` | All the dispatcher knows of a Message and its Batch when it stores the Deliveries. |
 | `read_deliveries` | `herald.tenant_id`, `herald.message_id`, `herald.outcome`, `herald.error` | All a dispatcher knows of a request for a Message's Deliveries. |
 | `read_attempts` | `herald.tenant_id`, `herald.delivery_id`, `herald.outcome`, `herald.error` | All a dispatcher knows of a request for a Delivery's Attempts. |
-| `attempt` | `herald.tenant_id`, `herald.application_id`, `herald.endpoint_id`, `herald.message_id`, `herald.delivery_id`, `herald.attempt`, `herald.outcome`, `herald.status_code`, `herald.latency_ms`, `herald.lateness_ms`, `herald.error` | All a worker knows of an Attempt, its Delivery and its Message. |
+| `replay_delivery` | `herald.tenant_id`, `herald.delivery_id`, `herald.replay`, `herald.outcome`, `herald.error` | All a dispatcher knows of a request to replay a Delivery. |
+| `attempt` | `herald.tenant_id`, `herald.application_id`, `herald.endpoint_id`, `herald.message_id`, `herald.delivery_id`, `herald.replay`, `herald.attempt`, `herald.outcome`, `herald.status_code`, `herald.latency_ms`, `herald.lateness_ms`, `herald.error` | All a worker knows of an Attempt, its Delivery and its Message. |
 
 ## Outcomes
 
@@ -88,6 +91,10 @@ The values `herald.outcome` takes on each span.
 | `read_attempts` | `read` | The Attempts were read and returned. |
 | `read_attempts` | `not_found` | The Delivery doesn't exist, or isn't one of the Tenant's. |
 | `read_attempts` | `failed` | The read failed, and the error says why. |
+| `replay_delivery` | `replayed` | The Delivery was returned to `pending`, and its replay started. |
+| `replay_delivery` | `not_found` | The Delivery doesn't exist, or isn't one of the Tenant's. |
+| `replay_delivery` | `not_replayable` | The Delivery is `pending`, so it wasn't replayed. |
+| `replay_delivery` | `failed` | The replay failed, and the error says why. |
 | `attempt` | `succeeded` | The Delivery's state after the Attempt, so Attempts are counted by what they did to their Delivery. |
 | `attempt` | `pending` | The Delivery's state after the Attempt: it will be retried. |
 | `attempt` | `failed` | The Delivery's state after the Attempt: its retry schedule ran out. |

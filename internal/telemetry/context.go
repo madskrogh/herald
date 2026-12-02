@@ -48,3 +48,12 @@ func End(span trace.Span, outcome string, err error) {
 	span.SetAttributes(Outcome.String(outcome), Error.String(msg))
 	span.End()
 }
+
+// Link returns a span link to the span whose context traceparent holds, and
+// false if traceparent is empty or invalid, as for a Message stored before
+// trace context was.
+func Link(traceparent string) (trace.Link, bool) {
+	sc := traceContext.Extract(context.Background(), propagation.MapCarrier{"traceparent": traceparent})
+	parent := trace.SpanContextFromContext(sc)
+	return trace.Link{SpanContext: parent}, parent.IsValid()
+}

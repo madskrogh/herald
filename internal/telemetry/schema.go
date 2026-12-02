@@ -32,6 +32,11 @@ const (
 	// SpanReadAttempts is a dispatcher reading a Delivery's Attempts for a
 	// Tenant API call, in the call's trace.
 	SpanReadAttempts = "read_attempts"
+	// SpanReplayDelivery is a dispatcher replaying a Delivery for a Tenant
+	// API call. It is in the call's trace, linked to the trace of the call
+	// that created the Delivery's Message, and every Attempt of the replay
+	// is its child.
+	SpanReplayDelivery = "replay_delivery"
 )
 
 // The attribute keys of Herald's spans. IDs are UUIDs in canonical text form.
@@ -47,7 +52,11 @@ const (
 	EndpointID    attribute.Key = "herald.endpoint_id"
 	MessageID     attribute.Key = "herald.message_id"
 	DeliveryID    attribute.Key = "herald.delivery_id"
-	// AttemptNumber counts a Delivery's Attempts from 1.
+	// Replay is the replay an Attempt belongs to: 0 for its Delivery's
+	// original schedule. On a replay_delivery span, the replay it started,
+	// or 0 when it started none.
+	Replay attribute.Key = "herald.replay"
+	// AttemptNumber counts the Attempts of a Delivery's schedule from 1.
 	AttemptNumber attribute.Key = "herald.attempt"
 	// Outcome is how the span's work ended. Outcomes lists the values each
 	// span uses.
@@ -90,6 +99,11 @@ const (
 	// Attempt.
 	OutcomeSucceeded = "succeeded"
 	OutcomePending   = "pending"
+	// OutcomeReplayed: the Delivery was returned to pending, and its replay
+	// started.
+	OutcomeReplayed = "replayed"
+	// OutcomeNotReplayable: the Delivery is pending, so it wasn't replayed.
+	OutcomeNotReplayable = "not_replayable"
 	// OutcomeCutOff: shutdown cut the Attempt off, and it isn't counted.
 	OutcomeCutOff = "cut_off"
 	// OutcomeNotRecorded: the Attempt couldn't be recorded, and the error
@@ -105,9 +119,10 @@ var Schema = map[string][]attribute.Key{
 	SpanHandoffBatch:    {BatchSize, Outcome, Error},
 	SpanHandoff:         {TenantID, ApplicationID, MessageID, BatchSize, DeliveryCount, Outcome, Error},
 	SpanStoreDeliveries: {TenantID, ApplicationID, MessageID, BatchSize, DeliveryCount, Outcome, Error},
-	SpanAttempt:         {TenantID, ApplicationID, EndpointID, MessageID, DeliveryID, AttemptNumber, Outcome, StatusCode, LatencyMs, LatenessMs, Error},
+	SpanAttempt:         {TenantID, ApplicationID, EndpointID, MessageID, DeliveryID, Replay, AttemptNumber, Outcome, StatusCode, LatencyMs, LatenessMs, Error},
 	SpanReadDeliveries:  {TenantID, MessageID, Outcome, Error},
 	SpanReadAttempts:    {TenantID, DeliveryID, Outcome, Error},
+	SpanReplayDelivery:  {TenantID, DeliveryID, Replay, Outcome, Error},
 }
 
 // Outcomes lists the values of Outcome each span Herald emits takes. A test
@@ -120,6 +135,7 @@ var Outcomes = map[string][]string{
 	SpanAttempt:         {OutcomeSucceeded, OutcomePending, OutcomeFailed, OutcomeCutOff, OutcomeNotRecorded},
 	SpanReadDeliveries:  {OutcomeRead, OutcomeFailed},
 	SpanReadAttempts:    {OutcomeRead, OutcomeNotFound, OutcomeFailed},
+	SpanReplayDelivery:  {OutcomeReplayed, OutcomeNotFound, OutcomeNotReplayable, OutcomeFailed},
 }
 
 // grpcCodes returns the name of each gRPC status code, the outcome of a

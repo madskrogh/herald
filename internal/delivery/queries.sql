@@ -16,7 +16,7 @@ ON CONFLICT (id) DO NOTHING;
 -- name: GetDelivery :one
 SELECT d.id, d.message_id, m.tenant_id, m.application_id, m.event_type, m.payload,
        d.endpoint_id, d.endpoint_url, d.signing_secrets, d.state, d.next_attempt_at,
-       coalesce(d.traceparent, '')::text AS traceparent
+       coalesce(d.traceparent, '')::text AS traceparent, d.replay
 FROM delivery.deliveries d
 JOIN delivery.messages m ON m.id = d.message_id
 WHERE d.id = @id;
@@ -24,7 +24,7 @@ WHERE d.id = @id;
 -- name: ListMessageDeliveries :many
 SELECT d.id, d.message_id, m.tenant_id, m.application_id, m.event_type, m.payload,
        d.endpoint_id, d.endpoint_url, d.signing_secrets, d.state, d.next_attempt_at,
-       coalesce(d.traceparent, '')::text AS traceparent
+       coalesce(d.traceparent, '')::text AS traceparent, d.replay
 FROM delivery.deliveries d
 JOIN delivery.messages m ON m.id = d.message_id
 WHERE d.message_id = @message_id
@@ -86,12 +86,12 @@ claimed AS (
         next_attempt_at = @leased_until::timestamptz
     FROM due
     WHERE d.id = due.id
-    RETURNING d.id, d.message_id, d.endpoint_id, d.endpoint_url, d.signing_secrets, d.state, d.next_attempt_at, d.lease_id, d.attempt_count, d.traceparent,
+    RETURNING d.id, d.message_id, d.endpoint_id, d.endpoint_url, d.signing_secrets, d.state, d.next_attempt_at, d.lease_id, d.attempt_count, d.traceparent, d.replay,
               due.next_attempt_at AS due_at
 )
 SELECT c.id, c.message_id, m.tenant_id, m.application_id, m.event_type, m.payload,
        c.endpoint_id, c.endpoint_url, c.signing_secrets, c.state, c.next_attempt_at,
-       c.lease_id::uuid AS lease_id, c.attempt_count, coalesce(c.traceparent, '')::text AS traceparent,
+       c.lease_id::uuid AS lease_id, c.attempt_count, coalesce(c.traceparent, '')::text AS traceparent, c.replay,
        c.due_at::timestamptz AS due_at
 FROM claimed c
 JOIN delivery.messages m ON m.id = c.message_id;
@@ -108,7 +108,7 @@ SET attempt_count = attempt_count + 1,
     lease_id = NULL,
     leased_until = NULL
 WHERE id = @id AND lease_id = @lease_id::uuid
-RETURNING attempt_count;
+RETURNING attempt_count, replay;
 
 -- name: ReleaseLease :execrows
 -- Ends the lease @lease_id without an Attempt and makes the Delivery due at
@@ -121,14 +121,14 @@ SET next_attempt_at = @now::timestamptz,
 WHERE id = @id AND lease_id = @lease_id::uuid;
 
 -- name: InsertAttempt :exec
-INSERT INTO delivery.attempts (delivery_id, number, started_at, status_code, latency_ms, response_body, error)
-VALUES (@delivery_id, @number, @started_at, sqlc.narg(status_code), @latency_ms, @response_body, sqlc.narg(error));
+INSERT INTO delivery.attempts (delivery_id, replay, number, started_at, status_code, latency_ms, response_body, error)
+VALUES (@delivery_id, @replay, @number, @started_at, sqlc.narg(status_code), @latency_ms, @response_body, sqlc.narg(error));
 
 -- name: ListAttempts :many
-SELECT number, started_at, status_code, latency_ms, response_body, error
+SELECT replay, number, started_at, status_code, latency_ms, response_body, error
 FROM delivery.attempts
 WHERE delivery_id = @delivery_id
-ORDER BY number;
+ORDER BY replay, number;
 
 -- name: ListMessageDeliveriesPage :many
 -- A page of the Tenant's Message's Deliveries, in ID order: those after the ID
@@ -151,9 +151,31 @@ SELECT EXISTS (
 
 -- name: ListAttemptsPage :many
 -- A page of the Delivery's Attempts, oldest first: those numbered
--- @from_number or more.
-SELECT number, started_at, status_code, latency_ms, response_body, error
+-- @from_replay and @from_number or more, in that order: by replay, then by
+-- number.
+SELECT replay, number, started_at, status_code, latency_ms, response_body, error
 FROM delivery.attempts
-WHERE delivery_id = @delivery_id AND number >= @from_number
-ORDER BY number
+WHERE delivery_id = @delivery_id AND (replay, number) >= (@from_replay::integer, @from_number::integer)
+ORDER BY replay, number
 LIMIT @max_results;
+
+-- name: ReplayDelivery :one
+-- Returns the Tenant's succeeded or failed Delivery to pending, on a fresh
+-- retry schedule due at @now: the next replay, its Attempts counted from 1,
+-- signed with @signing_secrets, the Endpoint's current ones, and continuing
+-- the trace of @traceparent. Its earlier Attempts stay. Only a final Delivery
+-- matches, so of calls at the same moment one gets the row and the others
+-- none. Returns the number of the replay.
+UPDATE delivery.deliveries d
+SET state = 'pending',
+    replay = d.replay + 1,
+    attempt_count = 0,
+    next_attempt_at = @now::timestamptz,
+    lease_id = NULL,
+    leased_until = NULL,
+    signing_secrets = @signing_secrets::bytea[],
+    traceparent = NULLIF(@traceparent::text, '')
+FROM delivery.messages m
+WHERE d.id = @id AND m.id = d.message_id AND m.tenant_id = @tenant_id
+  AND d.state IN ('succeeded', 'failed')
+RETURNING d.replay;

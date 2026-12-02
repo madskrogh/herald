@@ -6,9 +6,9 @@ import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 
 // DeliveryService says what became of a Message at each of its Endpoints: a
-// Delivery's state, and the Attempts made for it. Herald reads them from
-// the dispatchers, so a call fails with UNAVAILABLE (503 over REST) when
-// none answers.
+// Delivery's state, and the Attempts made for it. It also replays a Delivery.
+// Herald reads and changes them at the dispatchers, so a call fails with
+// UNAVAILABLE (503 over REST) when none answers.
 service DeliveryService {
   // ListDeliveries returns a Message's Deliveries, in ascending ID order,
   // each with its state. A Message has Deliveries once it is handed off:
@@ -20,6 +20,17 @@ service DeliveryService {
   // ListAttempts returns a Delivery's Attempts, oldest first.
   rpc ListAttempts(ListAttemptsRequest) returns (ListAttemptsResponse) {
     option (google.api.http) = {get: "/v1/deliveries/{delivery_id}/attempts"};
+  }
+
+  // ReplayDelivery sends a Delivery's Message to its Endpoint again, on a
+  // fresh retry schedule with the same webhook-id, signed with the
+  // Endpoint's current signing secrets. Only a Delivery that succeeded or
+  // failed may be replayed: a pending one, and one whose Message is too
+  // close to the end of its retention for a full retry schedule to finish,
+  // fail with FAILED_PRECONDITION (422 over REST). The Delivery goes back to
+  // pending, and its earlier Attempts stay.
+  rpc ReplayDelivery(ReplayDeliveryRequest) returns (ReplayDeliveryResponse) {
+    option (google.api.http) = {post: "/v1/deliveries/{delivery_id}/replay"};
   }
 }
 
@@ -79,4 +90,16 @@ message ListAttemptsRequest {
 message ListAttemptsResponse {
   repeated Attempt attempts = 1;
   string next_page_token = 2;
+}
+
+message ReplayDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message ReplayDeliveryResponse {
+  // The Delivery, now pending.
+  Delivery delivery = 1;
+  // The number of the replay that started: 1 for the first replay of a
+  // Delivery. Its Attempts carry it as their replay.
+  int32 replay = 2;
 }

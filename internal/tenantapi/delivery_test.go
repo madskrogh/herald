@@ -75,6 +75,12 @@ func (a *api) startDispatcher(t *testing.T) *dispatcher {
 			_ = sub.Unsubscribe()
 		}
 	})
+	replayer := delivery.NewReplayer(store, time.Now, a.spans.Provider, slog.New(slog.DiscardHandler))
+	replaySub, err := replayer.Subscribe(t.Context(), a.nc, a.replaySubject, deliveryread.QueueGroup)
+	if err != nil {
+		t.Fatalf("replayer.Subscribe: %v", err)
+	}
+	t.Cleanup(func() { _ = replaySub.Unsubscribe() })
 	return &dispatcher{store: store}
 }
 

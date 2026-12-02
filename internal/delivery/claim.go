@@ -124,6 +124,7 @@ func claimEndpoint(ctx context.Context, q *deliverydb.Queries, endpointID uuid.U
 				State:         State(r.State),
 				NextAttemptAt: r.NextAttemptAt,
 				TraceParent:   r.Traceparent,
+				Replay:        int(r.Replay),
 			},
 		})
 	}

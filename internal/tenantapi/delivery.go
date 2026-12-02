@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"uuid"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/madskrogh/herald/internal/deliveryread"
+	"github.com/madskrogh/herald/internal/deliveryreplay"
 	readv1 "github.com/madskrogh/herald/internal/gen/herald/read/v1"
 	tenantv1 "github.com/madskrogh/herald/internal/gen/herald/tenant/v1"
 	"github.com/madskrogh/herald/internal/ingest"
@@ -31,11 +34,32 @@ type DeliveryReader interface {
 	Attempts(ctx context.Context, tenantID, deliveryID uuid.UUID, fromReplay, fromNumber, limit int32) ([]*readv1.Attempt, error)
 }
 
+// DeliveryReplayer asks the dispatchers to replay a Delivery, which only they
+// change (ADR 0002). Replay returns an error wrapping
+// deliveryread.ErrUnavailable when no dispatcher answers,
+// deliveryread.ErrNotFound for a Delivery that doesn't exist or isn't the
+// Tenant's, and deliveryreplay.ErrNotReplayable for a pending one.
+type DeliveryReplayer interface {
+	// Replay replays the Tenant's Delivery, signing its Attempts with
+	// signingSecrets, and returns the number of the replay.
+	Replay(ctx context.Context, tenantID, deliveryID uuid.UUID, signingSecrets [][]byte, messageTraceParent string) (int32, error)
+}
+
+// retention is how long Herald keeps a Message with its Deliveries and
+// Attempts (the spec's retention), and replayMargin how much of it a Delivery
+// needs left to be replayed (replay-margin, R-136).
+const (
+	retention    = 30 * 24 * time.Hour
+	replayMargin = 25 * time.Hour
+)
+
 // deliveryServer implements DeliveryService.
 type deliveryServer struct {
 	tenantv1.UnimplementedDeliveryServiceServer
-	store  *ingest.Store
-	reader DeliveryReader
+	store    *ingest.Store
+	reader   DeliveryReader
+	replayer DeliveryReplayer
+	now      func() time.Time
 }
 
 // ListDeliveries lists a Message's Deliveries in ID order (R-126). herald-api
@@ -122,6 +146,38 @@ func (s *deliveryServer) ListAttempts(ctx context.Context, req *tenantv1.ListAtt
 		})
 	}
 	return resp, nil
+}
+
+// ReplayDelivery replays a Delivery (R-132, R-133, R-136). herald-api checks that the
+// Delivery is the Tenant's and how much of its Message's retention is left,
+// since it holds the Messages and the Endpoints' signing secrets; the
+// dispatcher that holds the Delivery checks that it is final, and changes it.
+func (s *deliveryServer) ReplayDelivery(ctx context.Context, req *tenantv1.ReplayDeliveryRequest) (*tenantv1.ReplayDeliveryResponse, error) {
+	deliveryID, err := parseID("Delivery", req.GetDeliveryId())
+	if err != nil {
+		return nil, err
+	}
+	d, err := s.store.DeliveryForReplay(ctx, tenantID(ctx), deliveryID)
+	if err != nil {
+		return nil, err
+	}
+	if left := d.MessageAcceptedAt.Add(retention).Sub(s.now()); left < replayMargin {
+		return nil, status.Error(codes.FailedPrecondition, "the Delivery's Message is too old to replay: its retry schedule wouldn't finish before the Message is deleted. Create a new Message")
+	}
+	if s.replayer == nil {
+		return nil, deliveryread.ErrUnavailable
+	}
+	replay, err := s.replayer.Replay(ctx, tenantID(ctx), deliveryID, d.SigningSecrets, d.MessageTraceParent)
+	if errors.Is(err, deliveryreplay.ErrNotReplayable) {
+		return nil, status.Error(codes.FailedPrecondition, "the Delivery is pending: it is still being delivered, or a replay of it has started")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &tenantv1.ReplayDeliveryResponse{
+		Delivery: &tenantv1.Delivery{Id: d.ID.String(), MessageId: d.MessageID.String(), EndpointId: d.EndpointID.String(), State: "pending"},
+		Replay:   replay,
+	}, nil
 }
 
 // attemptPosition is where an Attempt is in its Delivery's history: the

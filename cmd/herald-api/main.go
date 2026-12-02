@@ -51,6 +51,7 @@ import (
 
 	"github.com/madskrogh/herald/internal/config"
 	"github.com/madskrogh/herald/internal/deliveryread"
+	"github.com/madskrogh/herald/internal/deliveryreplay"
 	"github.com/madskrogh/herald/internal/handoff"
 	"github.com/madskrogh/herald/internal/ingest"
 	"github.com/madskrogh/herald/internal/outbox"
@@ -189,6 +190,7 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 		AllowHTTPEndpoints: cfg.shared.AllowInsecureEndpoints,
 		TracerProvider:     tp,
 		Deliveries:         deliveryread.NewClient(nc, deliveryread.DefaultSubjects),
+		Replayer:           deliveryreplay.NewClient(nc, deliveryreplay.Subject),
 	}, logger)
 	// The gateway calls the gRPC server like any other client, so REST calls
 	// pass through the same interceptors.

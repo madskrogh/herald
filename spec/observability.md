@@ -6,7 +6,7 @@ The debugging data Herald leaves: traces, logs and profiles. The spans are store
 
 ### R-51 · implemented
 
-Each Message accepted MUST have one trace, rooted at the Tenant API call that created it, that reaches its handoff, the storing of its Deliveries and every Attempt, however much later and on whichever replica each runs.
+Each Message accepted MUST have one trace, rooted at the Tenant API call that created it, that reaches its handoff, the storing of its Deliveries and every Attempt of their original schedules, however much later and on whichever replica each runs. A replay's Attempts are not in it (R-135).
 
 Why: one Message's whole journey is then one trace tree, so a developer follows it from one ID without joining logs from several services by hand.
 
@@ -126,6 +126,19 @@ Why: a call that reads from the dispatchers is slow or fails on one side or the 
 | `tenant_api.call` | herald-api | none |
 | `read_deliveries` | herald-dispatcher | `tenant_api.call` |
 | `read_attempts` | herald-dispatcher | `tenant_api.call` |
+
+### R-135 · implemented
+
+A replay call that reaches a dispatcher MUST have a `replay_delivery` span from it, a child of the call's `tenant_api.call` span and linked to the `tenant_api.call` span of the call that created the Delivery's Message. Every Attempt of the replay MUST be a child of the `replay_delivery` span, with `herald.replay` set to the replay's number. An Attempt of the original schedule has `herald.replay` `0`.
+
+Why: a replay can come weeks after its Message, and joining the Message's trace would keep it taking spans for as long as `retention`, not just for the retry schedule (decided in #170). The call's span is a root ([R-83](#r-83--implemented)), so the replay's trace is one of its own; the link leads from it to the Message's journey and back. `herald.replay` tells replays apart from first schedules, so their count and success rate can be read apart. A call that fails before a dispatcher gets its request, such as one for a Delivery that isn't the Tenant's or one no dispatcher answers, has no `replay_delivery` span.
+
+| Span | Service | Parent | Links to | `herald.replay` |
+|---|---|---|---|---|
+| `tenant_api.call` | herald-api | none | | |
+| `replay_delivery` | herald-dispatcher | `tenant_api.call` | the Message's `tenant_api.call` | 1 |
+| `attempt`, first of the replay | herald-dispatcher | `replay_delivery` | | 1 |
+| `attempt`, of the original schedule | herald-dispatcher | `store_deliveries` | | 0 |
 
 ### R-54 · implemented
 

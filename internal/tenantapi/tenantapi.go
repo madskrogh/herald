@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"runtime/debug"
+	"time"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"go.opentelemetry.io/otel/trace"
@@ -42,6 +43,12 @@ type Config struct {
 	// Deliveries reads Deliveries and Attempts from the dispatchers. With
 	// none, the Delivery calls fail as when no dispatcher answers.
 	Deliveries DeliveryReader
+	// Replayer asks the dispatchers to replay a Delivery. With none, the
+	// replay call fails as when no dispatcher answers.
+	Replayer DeliveryReplayer
+	// Now tells the current time, or is nil for the system clock. The
+	// replay call uses it to tell how much of a Message's retention is left.
+	Now func() time.Time
 }
 
 // NewGRPCServer returns a gRPC server that serves the Tenant API. Signing
@@ -58,7 +65,11 @@ func NewGRPCServer(store *ingest.Store, kr *keyring.Keyring, cfg Config, logger 
 	tenantv1.RegisterApplicationServiceServer(srv, &applicationServer{store: store})
 	tenantv1.RegisterEndpointServiceServer(srv, &endpointServer{store: store, keyring: kr, allowHTTP: cfg.AllowHTTPEndpoints})
 	tenantv1.RegisterMessageServiceServer(srv, &messageServer{store: store})
-	tenantv1.RegisterDeliveryServiceServer(srv, &deliveryServer{store: store, reader: cfg.Deliveries})
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
+	tenantv1.RegisterDeliveryServiceServer(srv, &deliveryServer{store: store, reader: cfg.Deliveries, replayer: cfg.Replayer, now: now})
 	return srv
 }
 
