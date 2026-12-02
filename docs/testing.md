@@ -96,11 +96,11 @@ A run that stops before it finishes still writes the report: it says why the run
 
 A rule that forbids changes going together does so only when the combination is a real risk to trusting the change. There is one: a change to Herald shipping beside a looser judge of it, such as a margin loosened beside the change that would have failed it. So the files are of three kinds, and a PR never changes a judge file together with a judged file. Every other combination goes together.
 
-- **Judge files** decide whether a change is good: the scenario's checks, run and report, the timing comparison, the check queries and the harness schema they are written against, the Postgres column list and the code that holds Herald's migrations to it, the scripts that run the checks, this page, agent setup and CI's workflows.
-- **Helpers** go with either: the checker's unit tests, which a span schema change breaks; the scenario's data plumbing, which can't make a check pass by hiding data, because every check fails on missing data; and a diff to the column list, the harness schema or the check queries and their generated code that only removes lines, which tightens what the harness may read.
-- **Judged files** are everything else: Herald, its end-to-end tests, the span schema and the three baselines, which a PR re-records with the change that moves them.
+- **Judge files** decide whether a change is good, or run what does.
+- **Helpers** go with either, because changing them can't make a check pass: a check's own unit tests, which a span schema change breaks; reads that feed a check only data it fails without, since every check fails on missing data; and a diff that only removes lines from what the harness may read.
+- **Judged files** are everything else, Herald first. The three baselines are judged files: a PR re-records them with the change that moves them.
 
-`kind()` in `scripts/checks-apart.sh` is the list; this page doesn't repeat it.
+`kind()` in `scripts/checks-apart.sh` is the list, with each file's reason.
 
 - **The job.** On every PR, CI runs `scripts/checks-apart.sh`, which fails when the PR changes a judge file together with a judged file, and lists both sets. A file renamed counts at both paths. CI runs `main`'s copy of the script, so a PR that changes the list is judged by the list before it. Run it before pushing with `scripts/checks-apart.sh origin/main`.
 - **A change that needs a new or changed check** is two PRs: the judge first, then the change. A column for the column list is added by a migration first, then named in the list. A column dropped leaves the list in the PR whose migration drops it: the list's diff only removes lines.

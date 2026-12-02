@@ -324,31 +324,29 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			t.Parallel()
-			withJudged, err := runOnChange(t, nil, func(t *testing.T, dir string) {
+			besideJudged, besideJudgedErr := runOnChange(t, nil, func(t *testing.T, dir string) {
 				write(t, dir, tt.path, "internal/delivery/worker.go")
 			})
-			failsWithJudged := err != nil
 			judgeFile := "docs/testing.md"
 			if tt.path == judgeFile {
 				judgeFile = "scripts/profile.sh"
 			}
-			withJudge, err2 := runOnChange(t, nil, func(t *testing.T, dir string) {
+			besideJudge, besideJudgeErr := runOnChange(t, nil, func(t *testing.T, dir string) {
 				write(t, dir, tt.path, judgeFile)
 			})
-			failsWithJudge := err2 != nil
 			var got string
 			switch {
-			case failsWithJudged && !failsWithJudge && strings.Contains(withJudged, "judge files:\n  "+tt.path+"\n"):
+			case besideJudgedErr != nil && besideJudgeErr == nil && strings.Contains(besideJudged, "judge files:\n  "+tt.path+"\n"):
 				got = judge
-			case failsWithJudge && !failsWithJudged && strings.Contains(withJudge, "judged files:\n  "+tt.path+"\n"):
+			case besideJudgeErr != nil && besideJudgedErr == nil && strings.Contains(besideJudge, "judged files:\n  "+tt.path+"\n"):
 				got = judged
-			case !failsWithJudged && !failsWithJudge:
+			case besideJudgedErr == nil && besideJudgeErr == nil:
 				got = helper
 			default:
-				t.Fatalf("checks-apart.sh doesn't sort %s as any kind\nbeside a judged file: %v\n%s\nbeside a judge file: %v\n%s", tt.path, err, withJudged, err2, withJudge)
+				t.Fatalf("checks-apart.sh doesn't sort %s as any kind\nbeside a judged file: %v\n%s\nbeside a judge file: %v\n%s", tt.path, besideJudgedErr, besideJudged, besideJudgeErr, besideJudge)
 			}
 			if got != tt.kind {
-				t.Errorf("%s is %s, want %s\nbeside a judged file:\n%s\nbeside a judge file:\n%s", tt.path, got, tt.kind, withJudged, withJudge)
+				t.Errorf("%s is %s, want %s\nbeside a judged file:\n%s\nbeside a judge file:\n%s", tt.path, got, tt.kind, besideJudged, besideJudge)
 			}
 		})
 	}
@@ -420,27 +418,28 @@ func write(t *testing.T, dir string, files ...string) {
 // removeLine removes the first line of a file write wrote, and stages it.
 func removeLine(t *testing.T, dir, file string) {
 	t.Helper()
-	path := filepath.Join(dir, file)
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, rest, _ := strings.Cut(string(b), "\n")
-	if err := os.WriteFile(path, []byte(rest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git(t, dir, "add", file)
+	rewrite(t, dir, file, func(b []byte) []byte {
+		_, rest, _ := strings.Cut(string(b), "\n")
+		return []byte(rest)
+	})
 }
 
 // addLine adds a line to the end of a file, and stages it.
 func addLine(t *testing.T, dir, file string) {
+	t.Helper()
+	rewrite(t, dir, file, func(b []byte) []byte { return append(b, "added\n"...) })
+}
+
+// rewrite replaces a file's content with what edit makes of it, and stages
+// it.
+func rewrite(t *testing.T, dir, file string, edit func([]byte) []byte) {
 	t.Helper()
 	path := filepath.Join(dir, file)
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, append(b, "added\n"...), 0o644); err != nil {
+	if err := os.WriteFile(path, edit(b), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	git(t, dir, "add", file)

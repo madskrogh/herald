@@ -34,8 +34,10 @@ kind() {
     # and a unit test can't make the scenario pass.
     internal/scenario/*_test.go) echo helper ;;
     # The scenario's data plumbing: what it sends and how it reads. A read
-    # that hides data can't make a check pass, because every check fails on
-    # missing data (docs/testing.md, "Scenario invariants").
+    # here that hides data can't make a check pass, because the check it
+    # feeds fails on missing data (docs/testing.md, "Scenario invariants").
+    # A read whose check can't tell part of its data from all of it, such
+    # as a goroutine profile with a stack left out, stays with its check.
     internal/scenario/read.go | internal/scenario/compose.go | \
       internal/scenario/traffic.go | internal/scenario/generate.go) echo helper ;;
     # The scenario's checks, comparisons, margins, limits and invariants,
@@ -93,6 +95,11 @@ while IFS= read -r -d '' path; do
     judge) judge+=("$path") ;;
     judged) judged+=("$path") ;;
     removable) removes_only "$path" || judge+=("$path") ;;
+    helper) ;;
+    *)
+      echo "checks-apart: no kind for $path" >&2
+      exit 2
+      ;;
   esac
 done < <(git -c core.quotePath=false diff -z --no-renames --name-only "$since" HEAD)
 

@@ -135,16 +135,3 @@ func finalState(ctx context.Context, obs Observations) (FinalState, error) {
 	}
 	return state, nil
 }
-
-// goroutines reads service's goroutine profile.
-func goroutines(ctx context.Context, stack *e2e.Stack, service string) (Goroutines, error) {
-	profile, err := stack.GoroutineProfile(ctx, service)
-	if err != nil {
-		return nil, err
-	}
-	g, err := ParseGoroutines(profile)
-	if err != nil {
-		return nil, fmt.Errorf("goroutine profile of %s: %w", service, err)
-	}
-	return g, nil
-}
