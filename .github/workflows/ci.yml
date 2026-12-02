@@ -172,7 +172,22 @@ jobs:
             HERALD_RUN_ID=base make -C "$RUNNER_TEMP/base" up
           HERALD_BUILD_VERSION=$(git rev-parse --short HEAD) HERALD_RUN_ID=candidate make up
 
-      - run: make scenario-timing BASE="$RUNNER_TEMP/base"
+      # What the run's binary may hold, checked here too: `make ci` runs the
+      # test through the Makefile, which is a judged file.
+      - run: go test -count=1 -run '^TestRunBinaryHoldsOnlyTheHarness$' ./internal/scenario/judge/
+
+      # The script, not `make scenario-timing`, so a change to the Makefile
+      # can't switch the scenario off. The fake Endpoints listen on the
+      # default bridge's gateway, which host.docker.internal reaches from a
+      # container on Linux.
+      - name: Run the scenario on both builds
+        run: |
+          HOST_ENDPOINT_IP=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+          export HOST_ENDPOINT_IP
+          BASE="$RUNNER_TEMP/base" \
+            BASE_LABEL="base at $(git -C "$RUNNER_TEMP/base" rev-parse --short HEAD)" \
+            CANDIDATE_LABEL="candidate at $(git rev-parse --short HEAD)" \
+            scripts/scenario-timing.sh
 
       # The report on the run's page, so a reviewer reads it without
       # downloading anything.

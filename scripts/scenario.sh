@@ -18,13 +18,19 @@ checkout=${1:?usage: scenario.sh <checkout> [<test binary argument>...]}
 shift
 
 stackenv=$("$(dirname "$0")/stack-env.sh" "$checkout")
+# They go before the command below, where any other word would replace it.
+if grep -qvE '^(HERALD_[A-Z0-9_]+=[^[:space:]]*)?$' <<<"$stackenv"; then
+  echo "scenario: stack-env.sh printed a line that isn't a HERALD_ setting" >&2
+  exit 1
+fi
 
 out=()
 if [ -n "${OUT:-}" ]; then
   out=(-out "$(realpath -m "$OUT")")
 fi
 
-# The settings are one assignment per line, with no spaces in them.
+# The settings are one assignment per line, with no spaces in them. Without
+# them the run fails (-require-stack), rather than skip as plain go test does.
 # shellcheck disable=SC2086
 env $stackenv go test -race -count=1 -v -timeout 20m -run '^TestScenario$' \
-  ./internal/scenario/judge/ -args ${out[@]+"${out[@]}"} "$@"
+  ./internal/scenario/judge/ -args -require-stack ${out[@]+"${out[@]}"} "$@"

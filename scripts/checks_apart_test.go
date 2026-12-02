@@ -1,10 +1,13 @@
 package scripts
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -360,6 +363,16 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 		{"docs/ai-workflow.md", judge},
 		// CI.
 		{".github/workflows/ci.yml", judge},
+		// The end-to-end harness's code that the scenario's checks rest on:
+		// the check queries' runner, the reads, the span schema check, the
+		// fake Endpoints and the spec's parser.
+		{"internal/e2e/queries.go", judge},
+		{"internal/e2e/reads.go", judge},
+		{"internal/e2e/schema.go", judge},
+		{"internal/spanschema/spanschema.go", judge},
+		{"internal/endpointtest/endpointtest.go", judge},
+		{"internal/endpointtest/verify.go", judge},
+		{"internal/spec/tables.go", judge},
 
 		// The checker's unit tests.
 		{"internal/scenario/edge_test.go", helper},
@@ -375,6 +388,7 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 		// The end-to-end tests' Go code, and the span schema.
 		{"internal/e2e/e2e_test.go", judged},
 		{"internal/e2e/stack.go", judged},
+		{"internal/e2e/spans.go", judged},
 		{"spec/span-schema.md", judged},
 		// Files beside the judge files.
 		{"docs/CLAUDE.md", judged},
@@ -588,6 +602,96 @@ func TestChecksApartScope(t *testing.T) {
 				t.Errorf("checks-apart.sh --scope printed %q, want %q", out, tt.want+"\n")
 			}
 		})
+	}
+}
+
+// TestEmbeddedFilesAreNeverLight holds ADR 0014's rule for what a binary
+// embeds: a light path comes off the light list no later than the change
+// that makes Herald or the checks read it. It covers embedded files only
+// (docs/testing.md, "CI").
+func TestEmbeddedFilesAreNeverLight(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "go", "list", "-json=Dir,EmbedFiles", "./...")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	var embedded []string
+	for dec := json.NewDecoder(bytes.NewReader(out)); dec.More(); {
+		var pkg struct {
+			Dir        string
+			EmbedFiles []string
+		}
+		if err := dec.Decode(&pkg); err != nil {
+			t.Fatalf("go list: %v", err)
+		}
+		for _, f := range pkg.EmbedFiles {
+			path, err := filepath.Rel(root, filepath.Join(pkg.Dir, f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			embedded = append(embedded, filepath.ToSlash(path))
+		}
+	}
+	// So that the test can't pass on nothing.
+	if !slices.Contains(embedded, "spec/span-schema.md") {
+		t.Fatalf("go list didn't list the embedded files: %q", embedded)
+	}
+	for _, path := range embedded {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			out, err := runOnChange(t, nil, func(t *testing.T, dir string) { write(t, dir, path) }, "--scope")
+			if err != nil {
+				t.Fatalf("checks-apart.sh --scope: %v\n%s", err, out)
+			}
+			if out != "full\n" {
+				t.Errorf("checks-apart.sh --scope printed %q, want %q: %s is embedded", out, "full\n", path)
+			}
+		})
+	}
+}
+
+// TestScenarioScriptsRefuseAnythingButSettings checks that the scripts that
+// run the scenario take only HERALD_ settings from stack-env.sh, a judged
+// file. They put its output before the command that runs the tests, where
+// any other word would replace that command or change how it runs.
+func TestScenarioScriptsRefuseAnythingButSettings(t *testing.T) {
+	t.Parallel()
+	for _, script := range []string{"scenario.sh", "scenario-timing.sh"} {
+		for _, line := range []string{"true", "GOFLAGS=-short", "HERALD_E2E_API_URL=x true"} {
+			t.Run(script+"/"+line, func(t *testing.T) {
+				t.Parallel()
+				source, err := os.ReadFile(script)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dir := t.TempDir()
+				scripts := filepath.Join(dir, "scripts")
+				if err := os.Mkdir(scripts, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for name, content := range map[string]string{
+					script:         string(source),
+					"stack-env.sh": "#!/usr/bin/env bash\necho '" + line + "'\n",
+				} {
+					if err := os.WriteFile(filepath.Join(scripts, name), []byte(content), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				cmd := exec.CommandContext(t.Context(), "./scripts/"+script, ".")
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "BASE=.", "OUT=out")
+				out, err := cmd.CombinedOutput()
+				if err == nil || !strings.Contains(string(out), "isn't a HERALD_ setting") {
+					t.Errorf("%s: err = %v, want it to refuse %q\n%s", script, err, line, out)
+				}
+			})
+		}
 	}
 }
 

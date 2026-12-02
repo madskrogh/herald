@@ -5,8 +5,8 @@
 # behaviour comparison and its invariants, as in `make scenario-compare`.
 # One report holds all three.
 #
-# Run through `make scenario-timing`, which points it at this checkout's
-# stack (the candidate) and BASE's. Both stacks must be up (make up), and
+# Run from the checkout's root, through `make scenario-timing` or directly,
+# as CI does: this checkout's stack is the candidate, and BASE's the base. Both stacks must be up (make up), and
 # nothing else may use them meanwhile. Both runs are this checkout's
 # scenario, from this checkout's traffic file; only the build under it
 # differs.
@@ -63,6 +63,13 @@ profile_duration=${PROFILE_DURATION:-60}
 # isn't up stops the script here, naming what's missing.
 base_env=$(./scripts/stack-env.sh "$base")
 candidate_env=$(./scripts/stack-env.sh "$here")
+# They go before the test binary, where any other word would replace it.
+for settings in "$base_env" "$candidate_env"; do
+  if grep -qvE '^(HERALD_[A-Z0-9_]+=[^[:space:]]*)?$' <<<"$settings"; then
+    echo "scenario-timing: stack-env.sh printed a line that isn't a HERALD_ setting" >&2
+    exit 1
+  fi
+done
 
 # setting prints the value of variable $2 in $1, a stack's settings.
 setting() {
@@ -86,7 +93,7 @@ run_scenario() {
   # shellcheck disable=SC2086
   (cd "$here/internal/scenario/judge" && env $settings \
     "$out/scenario.test" -test.run '^TestScenario$' -test.count 1 -test.v -test.timeout 20m \
-    -out "$out/$build" "$@" >"$out/$build/test.log" 2>&1) &
+    -require-stack -out "$out/$build" "$@" >"$out/$build/test.log" 2>&1) &
 }
 
 # export_spans saves every span in the ClickHouse of the stack whose
