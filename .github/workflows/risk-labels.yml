@@ -1,0 +1,91 @@
+name: Risk labels
+
+# Labels a PR by what its changed paths put at risk, to point the reviewer's
+# attention. It judges nothing, so it is apart from CI: a failure here fails no
+# check that CI runs, and a missing label doesn't mean no risk.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: risk-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  risk-labels:
+    # A fork's token can't write labels.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To create a label that doesn't exist yet.
+      issues: write
+      pull-requests: write
+    steps:
+      # Two commits, so HEAD^1 is there: the main the PR's merge commit was
+      # made from, so the merge commit's change is the PR's.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - id: risks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          # A file moved counts at its old path and its new.
+          paths=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)
+
+          migration='' wire='' state='' signing=''
+          while IFS= read -r path; do
+            # Tests change nothing that runs.
+            case $path in *_test.go) continue ;; esac
+
+            # In a case pattern, * matches / too.
+            case $path in
+              internal/*/migrations/*.sql) migration=1 ;;
+            esac
+            # What crosses a process boundary: the Tenant API and what the
+            # services send each other.
+            case $path in
+              api/*.proto | proto/*.proto | docs/openapi/* | \
+                internal/tenantapi/testdata/*.golden | internal/handoff/* | \
+                internal/deliveryread/* | internal/deliveryreplay/*) wire=1 ;;
+            esac
+            # The code that sets where a Message, Delivery or lease stands,
+            # or decides which value that gets.
+            case $path in
+              internal/delivery/claim.go | internal/delivery/delivery.go | \
+                internal/delivery/intake.go | internal/delivery/record.go | \
+                internal/delivery/replay.go | internal/delivery/workers.go | \
+                internal/delivery/queries.sql | internal/delivery/deliverydb/batch.go | \
+                internal/ingest/message.go | internal/ingest/outbox.go | \
+                internal/ingest/queries.sql | internal/outbox/* | internal/retry/*) state=1 ;;
+            esac
+            # Signing, signing secrets and their encryption. workers.go
+            # builds the signed request.
+            case $path in
+              internal/signing/* | internal/keyring/* | \
+                internal/tenantapi/endpoint.go | internal/delivery/workers.go) signing=1 ;;
+            esac
+          done <<<"$paths"
+
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --paginate --jq '.[].name')
+
+          # Adds each label that applies, and removes one that no longer does.
+          for risk in "migration:$migration" "wire:$wire" "state:$state" "signing:$signing"; do
+            name=risk:${risk%%:*} applies=${risk#*:}
+            has=''
+            if grep -qxF "$name" <<<"$labels"; then has=1; fi
+            if [[ $applies && ! $has ]]; then
+              gh label create "$name" --repo "$GITHUB_REPOSITORY" --color d93f0b --force
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=$name" --silent
+            elif [[ ! $applies && $has ]]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$name" --silent
+            fi
+            echo "$name: ${applies:+yes}"
+          done

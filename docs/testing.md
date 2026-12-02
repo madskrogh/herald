@@ -86,7 +86,7 @@ The edge checks verify each Attempt's signature with the harness's own code, wri
 
 ## The scenario report
 
-Every scenario run with `OUT` writes one report, `OUT/report.md`, with everything the run found, so a PR states its result from that file and CI shows it on the run's page:
+Every scenario run with `OUT` writes one report, `OUT/report.md`, with everything the run found, so a PR states what moved from that file and CI shows it on the run's page:
 
 - **Behaviour comparison:** "no differences", or each difference by Delivery and field against the edge baseline, and by kind of span against the counts baseline, as `make scenario-compare` reports them.
 - **Scenario invariants:** each one, held or broken, and each violation of a broken one.
@@ -142,6 +142,8 @@ Not a test, and not a gate: CPU time on a small, I/O-bound scenario is noise. `m
 On every PR: the check-changes job (above), which keeps a change to a judge file out of a PR that changes a judged file. A PR is **light** when every file it changes is agent setup or prose: nothing it changes can change what the image builds, the end-to-end tests or the scenario find. `scripts/checks-apart.sh --scope <base>` prints `light` or `full`, and is the one list of light paths; a path it doesn't name is full. A light PR skips those three jobs. A light path comes off the list no later than the change that makes Herald or the checks read it ([ADR 0014](adr/0014-light-prs-skip-the-stack.md)). A test holds this for embedded files: a change to any file `go list` reports in a package's `EmbedFiles` must be full. It doesn't cover files only a test embeds, or files read at run time by a path the code computes, as the span schema's checker reads `spec/`. CI runs the base's copy of the script, so a PR can't make itself light, and anything but its exact `light` runs them.
 
 On every PR, light or full, and on `main` after each merge: `make ci` (`golangci-lint`, `go test -race` with the unit and integration tests, `buf lint`, `buf breaking` against `main`, and a check that the sqlc and protobuf generated code is up to date). On every full PR, and on `main` after each merge: a Docker image build for each service, the end-to-end tests against the compose stack, and `scripts/scenario-timing.sh`: the behaviour comparison and the scenario invariants on the candidate's stack, with the base build's stack running the scenario beside it for the timing comparison. The scenario report (above) is on the run's page. On a failure, the services' logs, the report, the profiles and both runs' spans are uploaded with the run. `.github/workflows/ci.yml` is the record.
+
+Separately, `.github/workflows/risk-labels.yml` labels a PR `risk:migration`, `risk:wire`, `risk:state` or `risk:signing` from the paths it changes, to point the reviewer's attention. It judges nothing: no label doesn't mean no risk.
 
 ## Where a new check belongs
 
