@@ -56,7 +56,7 @@ kind() {
     # change they judge.
     spec/postgres-columns.md | internal/pgcolumns/*) echo check ;;
     # What runs the checks and the profiles, and this job.
-    scripts/scenario-timing.sh | scripts/profile.sh | \
+    scripts/scenario.sh | scripts/scenario-timing.sh | scripts/profile.sh | \
       scripts/checks-apart.sh | scripts/checks_apart_test.go) echo check ;;
     # The margins, and what the checks are.
     docs/testing.md) echo check ;;

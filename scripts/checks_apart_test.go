@@ -47,6 +47,7 @@ func TestChecksApart(t *testing.T) {
 					"internal/e2e/postgres/queries.sql",
 					"internal/e2e/e2edb/queries.sql.go",
 					"cmd/scenario-timing/main.go",
+					"scripts/scenario.sh",
 					"scripts/scenario-timing.sh",
 					"scripts/profile.sh",
 					"scripts/checks-apart.sh",
@@ -57,6 +58,19 @@ func TestChecksApart(t *testing.T) {
 					"internal/pgcolumns/pgcolumns.go",
 					"internal/pgcolumns/pgcolumnsdb/queries.sql.go",
 				)
+			},
+		},
+		{
+			// A feature can't change how the scenario it is judged by
+			// is run.
+			name: "the scenario's script and a Go file",
+			change: func(t *testing.T, dir string) {
+				write(t, dir, "scripts/scenario.sh", "internal/delivery/worker.go")
+			},
+			fails: true,
+			output: []string{
+				"check files:\n  scripts/scenario.sh\n",
+				"other files:\n  internal/delivery/worker.go\n",
 			},
 		},
 		{
