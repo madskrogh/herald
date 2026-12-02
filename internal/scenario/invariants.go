@@ -109,18 +109,6 @@ func sortViolations(vs []Violation, order ...string) []Violation {
 	return vs
 }
 
-func goroutines(ctx context.Context, stack *e2e.Stack, service string) (Goroutines, error) {
-	profile, err := stack.GoroutineProfile(ctx, service)
-	if err != nil {
-		return nil, err
-	}
-	g, err := ParseGoroutines(profile)
-	if err != nil {
-		return nil, fmt.Errorf("goroutine profile of %s: %w", service, err)
-	}
-	return g, nil
-}
-
 // How SettledSpans and CheckInvariants wait for the stack to settle after a
 // run. The
 // Collector exports spans in batches, so the last arrive a moment after the

@@ -20,78 +20,135 @@ func TestChecksApart(t *testing.T) {
 		existing []string
 		// change runs in the branch's checkout, before its commit.
 		change func(t *testing.T, dir string)
-		// env is added to the script's environment.
-		env   []string
-		fails bool
+		fails  bool
 		// output holds what the output must hold, each in order.
 		output []string
 	}{
 		{
-			name: "a check file and another file",
+			name: "a judge file and a judged file",
 			change: func(t *testing.T, dir string) {
 				write(t, dir, "internal/scenario/margins.go", "internal/delivery/worker.go")
 			},
 			fails: true,
 			output: []string{
-				"check files:\n  internal/scenario/margins.go\n",
-				"other files:\n  internal/delivery/worker.go\n",
+				"judge files:\n  internal/scenario/margins.go\n",
+				"judged files:\n  internal/delivery/worker.go\n",
 			},
 		},
 		{
-			name: "every kind of check file, and only those",
+			// Both only judge: neither can loosen what judges a change to
+			// Herald.
+			name: "agent setup and a judge file",
 			change: func(t *testing.T, dir string) {
-				write(t, dir,
-					"internal/scenario/edge.go",
-					"internal/scenario/testdata/report-pass.golden",
-					"internal/e2e/run_spans.sql",
-					"internal/e2e/postgres/queries.sql",
-					"internal/e2e/e2edb/queries.sql.go",
-					"cmd/scenario-timing/main.go",
-					"scripts/scenario-timing.sh",
-					"scripts/profile.sh",
-					"scripts/checks-apart.sh",
-					"scripts/checks_apart_test.go",
-					"docs/testing.md",
-					"spec/postgres-columns.md",
-					"internal/e2e/postgres/schema/embed.go",
-					"internal/pgcolumns/pgcolumns.go",
-					"internal/pgcolumns/pgcolumnsdb/queries.sql.go",
-				)
+				write(t, dir, ".claude/hooks/agent-comment.sh", "internal/scenario/edge.go")
 			},
 		},
 		{
-			// The column list names what the harness may read and write,
-			// and the harness schema must match it exactly.
-			name: "the column list and a Go file",
+			// A workflow can drop the job that would fail the change beside
+			// it.
+			name: "a workflow and a judged file",
 			change: func(t *testing.T, dir string) {
-				write(t, dir, "spec/postgres-columns.md", "internal/delivery/worker.go")
+				write(t, dir, ".github/workflows/ci.yml", "internal/delivery/worker.go")
 			},
 			fails: true,
 			output: []string{
-				"check files:\n  spec/postgres-columns.md\n",
-				"other files:\n  internal/delivery/worker.go\n",
+				"judge files:\n  .github/workflows/ci.yml\n",
+				"judged files:\n  internal/delivery/worker.go\n",
 			},
 		},
 		{
-			name: "the column list and the harness schema",
+			// A checker's unit test can't make the scenario pass: a span
+			// schema change breaks its fixtures, and they change with it.
+			name: "a checker test and a judged file",
 			change: func(t *testing.T, dir string) {
-				write(t, dir, "spec/postgres-columns.md", "internal/e2e/postgres/schema/00001_column_list.sql")
+				write(t, dir, "internal/scenario/spans_test.go", "spec/span-schema.md")
 			},
 		},
 		{
-			// A migration can't loosen the check that judges it.
-			name: "the column list's check and a migration",
+			// Fewer columns the harness may read is a tighter check.
+			name:     "a removal-only column-list diff and a judged file",
+			existing: []string{"spec/postgres-columns.md"},
 			change: func(t *testing.T, dir string) {
-				write(t, dir, "internal/pgcolumns/migrated_test.go", "internal/ingest/migrations/00009_drop_column.sql")
+				removeLine(t, dir, "spec/postgres-columns.md")
+				write(t, dir, "internal/delivery/worker.go")
+			},
+		},
+		{
+			name:     "a column-list addition and a judged file",
+			existing: []string{"spec/postgres-columns.md"},
+			change: func(t *testing.T, dir string) {
+				addLine(t, dir, "spec/postgres-columns.md")
+				write(t, dir, "internal/delivery/worker.go")
 			},
 			fails: true,
 			output: []string{
-				"check files:\n  internal/pgcolumns/migrated_test.go\n",
-				"other files:\n  internal/ingest/migrations/00009_drop_column.sql\n",
+				"judge files:\n  spec/postgres-columns.md\n",
+				"judged files:\n  internal/delivery/worker.go\n",
 			},
 		},
 		{
-			name: "the three baselines with other files",
+			// A line changed is a line removed and a line added.
+			name:     "a column-list line changed and a judged file",
+			existing: []string{"spec/postgres-columns.md"},
+			change: func(t *testing.T, dir string) {
+				removeLine(t, dir, "spec/postgres-columns.md")
+				addLine(t, dir, "spec/postgres-columns.md")
+				write(t, dir, "internal/delivery/worker.go")
+			},
+			fails:  true,
+			output: []string{"judge files:\n  spec/postgres-columns.md\n"},
+		},
+		{
+			name: "removal-only diffs to each removable judge file, and a judged file",
+			existing: []string{
+				"spec/postgres-columns.md",
+				"internal/e2e/postgres/schema/00001_column_list.sql",
+				"internal/e2e/postgres/queries.sql",
+				"internal/e2e/run_spans.sql",
+				"internal/e2e/e2edb/queries.sql.go",
+			},
+			change: func(t *testing.T, dir string) {
+				removeLine(t, dir, "spec/postgres-columns.md")
+				removeLine(t, dir, "internal/e2e/postgres/schema/00001_column_list.sql")
+				removeLine(t, dir, "internal/e2e/postgres/queries.sql")
+				git(t, dir, "rm", "-q", "internal/e2e/run_spans.sql")
+				removeLine(t, dir, "internal/e2e/e2edb/queries.sql.go")
+				write(t, dir, "internal/delivery/worker.go")
+			},
+		},
+		{
+			// git counts no lines in a binary file's diff, so it can't
+			// show that one only removes.
+			name: "a binary file under the generated check code and a judged file",
+			change: func(t *testing.T, dir string) {
+				path := filepath.Join(dir, "internal/e2e/e2edb/data.bin")
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte{0, 1, 2}, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				git(t, dir, "add", "internal/e2e/e2edb/data.bin")
+				write(t, dir, "internal/delivery/worker.go")
+			},
+			fails:  true,
+			output: []string{"judge files:\n  internal/e2e/e2edb/data.bin\n"},
+		},
+		{
+			// Only the column list, the harness schema and the check
+			// queries with their generated code: the code that holds
+			// migrations to the list stays a judge file.
+			name:     "a removal-only diff to the column list's check and a judged file",
+			existing: []string{"internal/pgcolumns/pgcolumns.go"},
+			change: func(t *testing.T, dir string) {
+				removeLine(t, dir, "internal/pgcolumns/pgcolumns.go")
+				write(t, dir, "internal/ingest/migrations/00009_drop_column.sql")
+			},
+			fails:  true,
+			output: []string{"judge files:\n  internal/pgcolumns/pgcolumns.go\n"},
+		},
+		{
+			name: "the three baselines and judged files",
 			change: func(t *testing.T, dir string) {
 				write(t, dir,
 					"internal/scenario/testdata/baseline.json",
@@ -103,13 +160,7 @@ func TestChecksApart(t *testing.T) {
 			},
 		},
 		{
-			name: "an end-to-end test with other files",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, "internal/e2e/e2e_test.go", "internal/e2e/stack.go", "internal/delivery/worker.go")
-			},
-		},
-		{
-			name: "a baseline with a check file and another file",
+			name: "a baseline, a judge file and a judged file",
 			change: func(t *testing.T, dir string) {
 				write(t, dir,
 					"internal/scenario/testdata/baseline.json",
@@ -117,13 +168,16 @@ func TestChecksApart(t *testing.T) {
 					"Makefile",
 				)
 			},
-			fails:  true,
-			output: []string{"check files:\n  docs/testing.md\n", "other files:\n  Makefile\n"},
+			fails: true,
+			output: []string{
+				"judge files:\n  docs/testing.md\n",
+				"judged files:\n  Makefile\n  internal/scenario/testdata/baseline.json\n",
+			},
 		},
 		{
-			// A check file moved away is a check file changed: the old
+			// A judge file moved away is a judge file changed: the old
 			// path counts as well as the new.
-			name:     "a check file renamed out of the check files",
+			name:     "a judge file renamed out of the judge files",
 			existing: []string{"internal/scenario/limits.go"},
 			change: func(t *testing.T, dir string) {
 				if err := os.Mkdir(filepath.Join(dir, "internal/limits"), 0o755); err != nil {
@@ -132,143 +186,30 @@ func TestChecksApart(t *testing.T) {
 				git(t, dir, "mv", "internal/scenario/limits.go", "internal/limits/limits.go")
 			},
 			fails:  true,
-			output: []string{"check files:\n  internal/scenario/limits.go\n", "other files:\n  internal/limits/limits.go\n"},
+			output: []string{"judge files:\n  internal/scenario/limits.go\n", "judged files:\n  internal/limits/limits.go\n"},
 		},
 		{
-			name:     "a check file deleted beside another change",
+			name:     "a judge file deleted beside a judged file",
 			existing: []string{"internal/scenario/margins.go"},
 			change: func(t *testing.T, dir string) {
 				git(t, dir, "rm", "-q", "internal/scenario/margins.go")
 				write(t, dir, "README.md")
 			},
 			fails:  true,
-			output: []string{"check files:\n  internal/scenario/margins.go\n", "other files:\n  README.md\n"},
+			output: []string{"judge files:\n  internal/scenario/margins.go\n", "judged files:\n  README.md\n"},
 		},
 		{
 			// git quotes such a path unless told not to, and a quoted
 			// path matches no pattern.
-			name: "a check file whose name git would quote",
+			name: "a judge file whose name git would quote",
 			change: func(t *testing.T, dir string) {
 				write(t, dir, "internal/scenario/é \"q\".go", "README.md")
 			},
 			fails:  true,
-			output: []string{"check files:\n  internal/scenario/é \"q\".go\n", "other files:\n  README.md\n"},
+			output: []string{"judge files:\n  internal/scenario/é \"q\".go\n", "judged files:\n  README.md\n"},
 		},
 		{
-			// A CI change goes with any change, and is pointed out.
-			name: "a CI change with other files",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, ".github/workflows/ci.yml", "internal/delivery/worker.go")
-			},
-			output: []string{"warning: this change changes CI:\n  .github/workflows/ci.yml\n"},
-		},
-		{
-			name: "a CI change with check files",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, ".github/workflows/ci.yml", "internal/scenario/edge.go")
-			},
-			output: []string{"warning: this change changes CI:\n  .github/workflows/ci.yml\n"},
-		},
-		{
-			name: "a CI change with check files and other files",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, ".github/workflows/ci.yml", "internal/scenario/edge.go", "README.md")
-			},
-			fails: true,
-			output: []string{
-				"check files:\n  internal/scenario/edge.go\n\n",
-				"other files:\n  README.md\n",
-				"warning: this change changes CI:\n  .github/workflows/ci.yml\n",
-			},
-		},
-		{
-			// On GitHub, the warning is an annotation on the file.
-			name: "a CI change on GitHub",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, ".github/workflows/ci.yml", "README.md")
-			},
-			env:    []string{"GITHUB_ACTIONS=true"},
-			output: []string{"::warning file=.github/workflows/ci.yml,title=CI changed::"},
-		},
-		{
-			name: "an agent-setup file and another file",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, "CLAUDE.md", "internal/delivery/worker.go")
-			},
-			fails: true,
-			output: []string{
-				"agent-setup files:\n  CLAUDE.md\n",
-				"other files:\n  internal/delivery/worker.go\n",
-			},
-		},
-		{
-			name: "every agent-setup file, and only those",
-			change: func(t *testing.T, dir string) {
-				write(t, dir,
-					"CLAUDE.md",
-					".claude/rules/go.md",
-					".claude/skills/tdd/SKILL.md",
-					".claude/hooks/agent-comment.sh",
-					".claude/settings.json",
-					".github/pull_request_template.md",
-					"docs/ai-workflow.md",
-				)
-			},
-		},
-		{
-			// A hook that judges the agent can't change with the feature
-			// it judges, whatever kind the feature's files are.
-			name: "an agent-setup file and a check file",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, ".claude/hooks/agent-comment.sh", "internal/scenario/edge.go")
-			},
-			fails: true,
-			output: []string{
-				"agent-setup files:\n  .claude/hooks/agent-comment.sh\n",
-				"other files:\n  internal/scenario/edge.go\n",
-			},
-		},
-		{
-			// CI's workflows go with any change, so they go with this one.
-			name: "an agent-setup file and a CI change",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, "docs/ai-workflow.md", ".github/workflows/ci.yml")
-			},
-			output: []string{"warning: this change changes CI:\n  .github/workflows/ci.yml\n"},
-		},
-		{
-			name: "an agent-setup file, a CI change and another file",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, ".claude/settings.json", ".github/workflows/ci.yml", "README.md")
-			},
-			fails: true,
-			output: []string{
-				"agent-setup files:\n  .claude/settings.json\n",
-				"other files:\n  README.md\n",
-			},
-		},
-		{
-			// Only the root CLAUDE.md and the listed directories are agent
-			// setup; a file beside them is not.
-			name: "files near the agent setup",
-			change: func(t *testing.T, dir string) {
-				write(t, dir, "docs/CLAUDE.md", ".claude/worktrees/issue-1/README.md", ".claude/other.json", "docs/ai-workflow-notes.md", "README.md")
-			},
-		},
-		{
-			name:     "an agent-setup file renamed out of the agent setup",
-			existing: []string{".claude/rules/go.md"},
-			change: func(t *testing.T, dir string) {
-				if err := os.Mkdir(filepath.Join(dir, "docs"), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				git(t, dir, "mv", ".claude/rules/go.md", "docs/go.md")
-			},
-			fails:  true,
-			output: []string{"agent-setup files:\n  .claude/rules/go.md\n", "other files:\n  docs/go.md\n"},
-		},
-		{
-			name: "no check files",
+			name: "no judge files",
 			change: func(t *testing.T, dir string) {
 				write(t, dir, "internal/delivery/worker.go", "README.md")
 			},
@@ -277,21 +218,7 @@ func TestChecksApart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
-			git(t, dir, "init", "-q", "-b", "main")
-			write(t, dir, append([]string{"go.mod"}, tt.existing...)...)
-			commit(t, dir, "base")
-			git(t, dir, "checkout", "-q", "-b", "change")
-			tt.change(t, dir)
-			commit(t, dir, "change")
-			// A commit on main after the branch started isn't the
-			// branch's change.
-			git(t, dir, "checkout", "-q", "main")
-			write(t, dir, "internal/scenario/late.go")
-			commit(t, dir, "later on main")
-			git(t, dir, "checkout", "-q", "change")
-
-			out, err := runChecksApart(t, dir, "main", tt.env...)
+			out, err := runOnChange(t, tt.existing, tt.change)
 			var exit *exec.ExitError
 			switch {
 			case tt.fails && !errors.As(err, &exit):
@@ -313,6 +240,120 @@ func TestChecksApart(t *testing.T) {
 	}
 }
 
+// TestChecksApartSortsEachFile checks each file's kind by what the script
+// does with it, added beside a judged file and beside a judge file: a judge
+// file fails the first, a judged file the second, and a helper neither.
+func TestChecksApartSortsEachFile(t *testing.T) {
+	t.Parallel()
+	const (
+		judge  = "judge"
+		helper = "helper"
+		judged = "judged"
+	)
+	tests := []struct {
+		path string
+		kind string
+	}{
+		// The scenario's checks, its run and its report.
+		{"internal/scenario/edge.go", judge},
+		{"internal/scenario/margins.go", judge},
+		{"internal/scenario/respond.go", judge},
+		{"internal/scenario/run.go", judge},
+		{"internal/scenario/scenario.go", judge},
+		{"internal/scenario/record.go", judge},
+		{"internal/scenario/final.go", judge},
+		{"internal/scenario/scenario_test.go", judge},
+		{"internal/scenario/testdata/report-pass.golden", judge},
+		{"cmd/scenario-timing/main.go", judge},
+		// The check queries, the harness schema and their generated code,
+		// added to.
+		{"internal/e2e/run_spans.sql", judge},
+		{"internal/e2e/postgres/queries.sql", judge},
+		{"internal/e2e/postgres/schema/00001_column_list.sql", judge},
+		{"internal/e2e/postgres/schema/embed.go", judge},
+		{"internal/e2e/e2edb/queries.sql.go", judge},
+		{"spec/postgres-columns.md", judge},
+		{"internal/pgcolumns/pgcolumns.go", judge},
+		{"internal/pgcolumns/pgcolumnsdb/queries.sql.go", judge},
+		// What runs the checks.
+		{"scripts/scenario.sh", judge},
+		{"scripts/scenario-timing.sh", judge},
+		{"scripts/profile.sh", judge},
+		{"scripts/checks-apart.sh", judge},
+		{"scripts/checks_apart_test.go", judge},
+		{"docs/testing.md", judge},
+		// Agent setup.
+		{"CLAUDE.md", judge},
+		{".claude/rules/go.md", judge},
+		{".claude/skills/tdd/SKILL.md", judge},
+		{".claude/hooks/agent-comment.sh", judge},
+		{".claude/settings.json", judge},
+		{".github/pull_request_template.md", judge},
+		{"docs/ai-workflow.md", judge},
+		// CI.
+		{".github/workflows/ci.yml", judge},
+
+		// The checker's unit tests.
+		{"internal/scenario/edge_test.go", helper},
+		{"internal/scenario/spans_test.go", helper},
+		{"internal/scenario/export_test.go", helper},
+		// The scenario's data plumbing.
+		{"internal/scenario/read.go", helper},
+		{"internal/scenario/compose.go", helper},
+		{"internal/scenario/traffic.go", helper},
+		{"internal/scenario/generate.go", helper},
+
+		// The baselines.
+		{"internal/scenario/testdata/baseline.json", judged},
+		{"internal/scenario/testdata/counts.json", judged},
+		{"internal/scenario/testdata/traffic.json", judged},
+		// The end-to-end tests' Go code, and the span schema.
+		{"internal/e2e/e2e_test.go", judged},
+		{"internal/e2e/stack.go", judged},
+		{"spec/span-schema.md", judged},
+		// Files beside the judge files.
+		{"docs/CLAUDE.md", judged},
+		{".claude/other.json", judged},
+		{".claude/worktrees/issue-1/README.md", judged},
+		{"docs/ai-workflow-notes.md", judged},
+		{".github/dependabot.yml", judged},
+		{"internal/scenario2/edge.go", judged},
+		{"scripts/stack-env.sh", judged},
+		{"Makefile", judged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			t.Parallel()
+			withJudged, err := runOnChange(t, nil, func(t *testing.T, dir string) {
+				write(t, dir, tt.path, "internal/delivery/worker.go")
+			})
+			failsWithJudged := err != nil
+			judgeFile := "docs/testing.md"
+			if tt.path == judgeFile {
+				judgeFile = "scripts/profile.sh"
+			}
+			withJudge, err2 := runOnChange(t, nil, func(t *testing.T, dir string) {
+				write(t, dir, tt.path, judgeFile)
+			})
+			failsWithJudge := err2 != nil
+			var got string
+			switch {
+			case failsWithJudged && !failsWithJudge && strings.Contains(withJudged, "judge files:\n  "+tt.path+"\n"):
+				got = judge
+			case failsWithJudge && !failsWithJudged && strings.Contains(withJudge, "judged files:\n  "+tt.path+"\n"):
+				got = judged
+			case !failsWithJudged && !failsWithJudge:
+				got = helper
+			default:
+				t.Fatalf("checks-apart.sh doesn't sort %s as any kind\nbeside a judged file: %v\n%s\nbeside a judge file: %v\n%s", tt.path, err, withJudged, err2, withJudge)
+			}
+			if got != tt.kind {
+				t.Errorf("%s is %s, want %s\nbeside a judged file:\n%s\nbeside a judge file:\n%s", tt.path, got, tt.kind, withJudged, withJudge)
+			}
+		})
+	}
+}
+
 func TestChecksApartFailsWithoutBase(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -328,7 +369,27 @@ func TestChecksApartFailsWithoutBase(t *testing.T) {
 	}
 }
 
-func runChecksApart(t *testing.T, dir, base string, env ...string) (string, error) {
+// runOnChange makes a repository whose main commits existing, branches,
+// makes change on the branch and commits it, then adds a commit to main
+// that isn't the branch's change, and runs checks-apart.sh on the branch
+// against main.
+func runOnChange(t *testing.T, existing []string, change func(t *testing.T, dir string)) (string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	write(t, dir, append([]string{"go.mod"}, existing...)...)
+	commit(t, dir, "base")
+	git(t, dir, "checkout", "-q", "-b", "change")
+	change(t, dir)
+	commit(t, dir, "change")
+	git(t, dir, "checkout", "-q", "main")
+	write(t, dir, "internal/scenario/late.go")
+	commit(t, dir, "later on main")
+	git(t, dir, "checkout", "-q", "change")
+	return runChecksApart(t, dir, "main")
+}
+
+func runChecksApart(t *testing.T, dir, base string) (string, error) {
 	t.Helper()
 	script, err := filepath.Abs("checks-apart.sh")
 	if err != nil {
@@ -336,7 +397,7 @@ func runChecksApart(t *testing.T, dir, base string, env ...string) (string, erro
 	}
 	cmd := exec.CommandContext(t.Context(), script, base)
 	cmd.Dir = dir
-	cmd.Env = append(gitEnv(), env...)
+	cmd.Env = gitEnv()
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -354,6 +415,35 @@ func write(t *testing.T, dir string, files ...string) {
 		}
 		git(t, dir, "add", f)
 	}
+}
+
+// removeLine removes the first line of a file write wrote, and stages it.
+func removeLine(t *testing.T, dir, file string) {
+	t.Helper()
+	path := filepath.Join(dir, file)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(b), "\n")
+	if err := os.WriteFile(path, []byte(rest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", file)
+}
+
+// addLine adds a line to the end of a file, and stages it.
+func addLine(t *testing.T, dir, file string) {
+	t.Helper()
+	path := filepath.Join(dir, file)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, "added\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", file)
 }
 
 func commit(t *testing.T, dir, msg string) {

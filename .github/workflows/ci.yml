@@ -45,12 +45,12 @@ jobs:
       # HEAD^1 is main before this merge.
       - run: make ci AGAINST=HEAD^1
 
-  # Fails a PR that changes a check file together with any other file, and
-  # lists both: whoever changes behaviour must not also change what judges
-  # it (docs/testing.md, "Check changes"). It warns on a change to CI's
-  # workflows, which can change how the checks run, this job included. Only
-  # on PRs: on main, the change has merged. It runs the script, not a make
-  # target, so a change to the Makefile can't switch it off.
+  # Fails a PR that changes a judge file together with a judged file, and
+  # lists both: a change to Herald must not ship beside a looser judge of it
+  # (docs/testing.md, "Check changes"). CI's workflows are judge files, this
+  # one included. Only on PRs: on main, the change has merged. It runs the
+  # script, not a make target, so a change to the Makefile can't switch it
+  # off.
   checks-apart:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -62,7 +62,7 @@ jobs:
           fetch-depth: 2
 
       # The base's copy of the script judges the PR, so a PR that changes
-      # the list of check files is judged by the list before it. A base
+      # the list of judge files is judged by the list before it. A base
       # without the script, before it was added, has the PR's run instead.
       - run: |
           if git cat-file -e HEAD^1:scripts/checks-apart.sh 2>/dev/null; then
