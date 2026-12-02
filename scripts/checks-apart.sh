@@ -37,13 +37,11 @@ kind() {
     # and none is built into the run's binary, so none can change what the
     # run checks.
     internal/scenario/*_test.go) echo helper ;;
-    # What the scenario sends and the generator of drafts: the traffic file
-    # it reads is a judged file, and what it must cover is a judge file
-    # (coverage.go).
-    internal/scenario/traffic.go | internal/scenario/generate.go) echo helper ;;
     # The scenario's checks, comparisons, margins, limits and invariants,
     # the faults and the fault responses, the run, its reads, recording and
-    # normalisation, and the report and its golden files. A read or a fault
+    # normalisation, the traffic reader and the generator of drafts, and the
+    # report and its golden files. Every one of them is built into the run's
+    # binary, where an init() could loosen a margin. A read or a fault
     # can make a check pass: a read that drops a repeat hides a duplicate,
     # and a fault that doesn't happen leaves untested what it was there to
     # test.

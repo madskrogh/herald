@@ -57,6 +57,19 @@ func TestChecksApart(t *testing.T) {
 			},
 		},
 		{
+			// Every file of the package is built into the run's binary,
+			// where an init() can loosen a margin.
+			name: "the traffic reader and a judged file",
+			change: func(t *testing.T, dir string) {
+				write(t, dir, "internal/scenario/traffic.go", "internal/delivery/worker.go")
+			},
+			fails: true,
+			output: []string{
+				"judge files:\n  internal/scenario/traffic.go\n",
+				"judged files:\n  internal/delivery/worker.go\n",
+			},
+		},
+		{
 			// A checker's unit test can't make the scenario pass: a span
 			// schema change breaks its fixtures, and they change with it.
 			name: "a checker test and a judged file",
@@ -306,6 +319,10 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 		{"internal/scenario/read.go", judge},
 		{"internal/scenario/compose.go", judge},
 		{"internal/scenario/coverage.go", judge},
+		// What the scenario sends, and the generator of drafts: built into
+		// the run's binary like the rest of the package.
+		{"internal/scenario/traffic.go", judge},
+		{"internal/scenario/generate.go", judge},
 		// The tests that judge Herald: the run, the traffic's coverage and
 		// the harness's imports, in a package of their own so that no
 		// other test is built into the run's binary.
@@ -351,9 +368,6 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 		{"internal/scenario/export_test.go", helper},
 		{"internal/scenario/read_test.go", helper},
 		{"internal/scenario/generate_test.go", helper},
-		// What the scenario sends, and the generator of drafts.
-		{"internal/scenario/traffic.go", helper},
-		{"internal/scenario/generate.go", helper},
 
 		// The baselines.
 		{"internal/scenario/testdata/baseline.json", judged},
