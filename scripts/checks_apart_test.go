@@ -793,7 +793,8 @@ func ciStep(t *testing.T, id string) string {
 }
 
 // TestRiskLabelsStep runs the shell of risk-labels.yml's step on a change to
-// one file, with a gh that notes the labels it is asked to add.
+// one file, with a gh that notes the labels it is asked to add and each label's
+// description, and checks the job's summary names the file under each label.
 func TestRiskLabelsStep(t *testing.T) {
 	t.Parallel()
 	step := riskLabelsStep(t)
@@ -821,23 +822,47 @@ func TestRiskLabelsStep(t *testing.T) {
 
 			bin := t.TempDir()
 			added := filepath.Join(bin, "added")
-			gh := "#!/usr/bin/env bash\nfor a; do case $a in 'labels[]='*) echo \"${a#*=}\" >>\"$ADDED\" ;; esac; done\n"
+			described := filepath.Join(bin, "described")
+			summary := filepath.Join(bin, "summary")
+			gh := "#!/usr/bin/env bash\n" +
+				"if [[ $1 == label ]]; then\n" +
+				"  name=$3\n" +
+				"  while (($#)); do [[ $1 == --description && -n ${2-} ]] && echo \"$name\" >>\"$DESCRIBED\"; shift; done\n" +
+				"fi\n" +
+				"for a; do case $a in 'labels[]='*) echo \"${a#*=}\" >>\"$ADDED\" ;; esac; done\n"
 			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.CommandContext(t.Context(), "bash", "-e", "-c", step)
 			cmd.Dir = dir
 			cmd.Env = append(gitEnv(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"ADDED="+added, "PR=1", "GITHUB_REPOSITORY=o/r")
+				"ADDED="+added, "DESCRIBED="+described, "GITHUB_STEP_SUMMARY="+summary,
+				"PR=1", "GITHUB_REPOSITORY=o/r")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("the step: %v\n%s", err, out)
 			}
-			got, err := os.ReadFile(added)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Fatal(err)
+			read := func(path string) string {
+				b, err := os.ReadFile(path)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+				return string(b)
 			}
-			if diff := cmp.Diff(tt.want, string(got)); diff != "" {
+			if diff := cmp.Diff(tt.want, read(added)); diff != "" {
 				t.Errorf("labels added (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.want, read(described)); diff != "" {
+				t.Errorf("labels given a description (-want +got):\n%s", diff)
+			}
+			wantSummary := ""
+			for _, label := range strings.Fields(tt.want) {
+				wantSummary += "**" + label + "**\n\n- `" + tt.change + "`\n\n"
+			}
+			if tt.want == "" {
+				wantSummary = "No risk label: no changed path is listed. That doesn't mean no risk.\n"
+			}
+			if diff := cmp.Diff(wantSummary, read(summary)); diff != "" {
+				t.Errorf("job summary (-want +got):\n%s", diff)
 			}
 		})
 	}

@@ -42,14 +42,16 @@ jobs:
           # A file moved counts at its old path and its new.
           paths=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)
 
+          # Each holds the files that put it at risk, as a list.
           migration='' wire='' state='' signing=''
           while IFS= read -r path; do
             # Tests change nothing that runs.
             case $path in *_test.go) continue ;; esac
+            item="- \`$path\`"$'\n'
 
             # In a case pattern, * matches / too.
             case $path in
-              internal/*/migrations/*.sql) migration=1 ;;
+              internal/*/migrations/*.sql) migration+="$item" ;;
             esac
             # What crosses a process boundary: the Tenant API, what the
             # services send each other, and what Endpoints receive.
@@ -59,7 +61,7 @@ jobs:
                 internal/deliveryread/* | internal/deliveryreplay/* | \
                 internal/outbox/relay.go | internal/delivery/intake.go | \
                 internal/delivery/read.go | internal/delivery/replay.go | \
-                internal/delivery/workers.go) wire=1 ;;
+                internal/delivery/workers.go) wire+="$item" ;;
             esac
             # The code that sets where a Message, Delivery or lease stands,
             # or decides which value that gets.
@@ -69,7 +71,7 @@ jobs:
                 internal/delivery/replay.go | internal/delivery/workers.go | \
                 internal/delivery/queries.sql | internal/delivery/deliverydb/batch.go | \
                 internal/ingest/message.go | internal/ingest/outbox.go | \
-                internal/ingest/queries.sql | internal/outbox/* | internal/retry/*) state=1 ;;
+                internal/ingest/queries.sql | internal/outbox/* | internal/retry/*) state+="$item" ;;
             esac
             # Where signing secrets are made, encrypted, chosen and signed
             # with, not every file that carries them. workers.go builds the
@@ -79,22 +81,40 @@ jobs:
                 internal/tenantapi/endpoint.go | internal/tenantapi/delivery.go | \
                 internal/ingest/endpoint.go | internal/ingest/replay.go | \
                 internal/ingest/queries.sql | internal/delivery/queries.sql | \
-                internal/delivery/workers.go) signing=1 ;;
+                internal/delivery/workers.go) signing+="$item" ;;
             esac
           done <<<"$paths"
 
           labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --paginate --jq '.[].name')
 
           # Adds each label that applies, and removes one that no longer does.
-          for risk in "migration:$migration" "wire:$wire" "state:$state" "signing:$signing"; do
-            name=risk:${risk%%:*} applies=${risk#*:}
+          # The job's summary names the files behind each one.
+          summary=${GITHUB_STEP_SUMMARY:-/dev/stdout} any=''
+          for risk in migration wire state signing; do
+            name=risk:$risk files=${!risk}
+            # Shown on hovering over the label. At most 100 characters.
+            case $risk in
+              migration) description='Touches database migrations' ;;
+              wire) description='Touches the Tenant API, service messages or webhooks' ;;
+              state) description='Touches how Messages, Deliveries or leases change state' ;;
+              signing) description='Touches signing or signing secrets' ;;
+            esac
+            description+='. Look here; not a verdict'
             has=''
             if grep -qxF "$name" <<<"$labels"; then has=1; fi
-            if [[ $applies && ! $has ]]; then
-              gh label create "$name" --repo "$GITHUB_REPOSITORY" --color d93f0b --force
-              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=$name" --silent
-            elif [[ ! $applies && $has ]]; then
+            if [[ $files ]]; then
+              any=1
+              printf '**%s**\n\n%s\n' "$name" "$files" >>"$summary"
+              # Also when the PR has the label, so its description is current.
+              gh label create "$name" --repo "$GITHUB_REPOSITORY" --color d93f0b \
+                --description "$description" --force
+              if [[ ! $has ]]; then
+                gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=$name" --silent
+              fi
+            elif [[ $has ]]; then
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$name" --silent
             fi
-            echo "$name: ${applies:+yes}"
           done
+          if [[ ! $any ]]; then
+            echo "No risk label: no changed path is listed. That doesn't mean no risk." >>"$summary"
+          fi
