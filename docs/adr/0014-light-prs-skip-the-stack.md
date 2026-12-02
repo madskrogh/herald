@@ -16,5 +16,6 @@ A light PR skips the image builds too, which 0008 doesn't speak of. The checks n
 
 - Kind, in [ADR 0007](0007-code-regenerated-from-the-spec.md)'s terms: architecture, as 0008 is.
 - A path wrongly counted as light lets a PR merge without the checks that run Herald. The run on `main` after the merge is then the first to see what it broke.
+- So a change that makes Herald or the checks read a file under a light path takes that path off the script's list no later than the read: in the same PR where the check-changes job allows it, and otherwise in a PR that merges first. The script is a judge file, so a change to Herald can't take a path off itself.
 - A path that no pattern in the script names is not light, so a missing entry costs time, never a check. A new file under a path the script names as light is light at once.
 - Where [ADR 0006](0006-clickhouse-telemetry-store.md) speaks of "checks that run on every PR", this ADR says which PRs run them. Its choice of telemetry store stands.
