@@ -173,7 +173,7 @@ done < <(changed)
 
 if ((${#judge[@]} > 0 && ${#judged[@]} > 0)); then
   echo "checks-apart: this change changes judge files together with judged files."
-  echo "Change the judges in a PR of their own, then the rest (docs/testing.md, \"Check changes\")."
+  echo "Split it so judge and judged files are in separate PRs (docs/testing.md, \"Check changes\", has the order)."
   echo
   echo "judge files:"
   printf '  %s\n' "${judge[@]}"
