@@ -2,7 +2,9 @@ name: Risk labels
 
 # Labels a PR by what its changed paths put at risk, to point the reviewer's
 # attention. It judges nothing, so it is apart from CI: a failure here fails no
-# check that CI runs, and a missing label doesn't mean no risk.
+# check that CI runs, and a missing label doesn't mean no risk. The four labels
+# are this workflow's: one added by hand is removed on the next push if no path
+# matches it.
 on:
   pull_request:
 
@@ -75,6 +77,7 @@ jobs:
               internal/signing/* | internal/keyring/* | \
                 internal/tenantapi/endpoint.go | internal/tenantapi/delivery.go | \
                 internal/ingest/endpoint.go | internal/ingest/replay.go | \
+                internal/ingest/queries.sql | internal/delivery/queries.sql | \
                 internal/delivery/workers.go) signing=1 ;;
             esac
           done <<<"$paths"

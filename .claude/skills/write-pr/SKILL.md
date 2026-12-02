@@ -124,7 +124,7 @@ Don't walk through the rest of the code. With nothing costly to get wrong, leave
 Never left out. A table of **only what the CI run on `HEAD` can't show**: What, Status (⚠️ Not tested, or Assumed), and Why. If CI covers everything, write "None".
 
 - What CI's run shows isn't listed, neither as verified nor as a gap. That includes `make ci`, the end-to-end tests and the scenario.
-- A local run that was skipped isn't a gap, and nor are the jobs a light PR skips.
+- A local run that was skipped isn't a gap, and nor are the jobs a light PR skips. A run that started and stopped before it finished isn't skipped: it gets a row, with why it stopped.
 - **Assumed:** a load-bearing claim you didn't check, and any assumption you know you made. No generic filler ("assumes the database is available"). The list is never complete; don't present it as if it were.
 - **The local scenario run** (`CLAUDE.md`, Workflow step 6) adds to this only when something moved in its `report.md`: a behaviour difference, a broken invariant or a statistic beyond its margin (`docs/testing.md`, "The scenario report"). A baseline re-recorded for a difference is in Requirements, not here. For anything else that moved, the row says what moved and what is still unexplained. It stays even though CI runs the scenario too: CI's run may not move the same way, so it can't show what the local run saw.
 - **A performance claim** the CI run can't show is a row, with the relevant part of the run's profile diff (`OUT/profiles/diff.txt`), or of `make profile`'s, in a collapsed block under the table.

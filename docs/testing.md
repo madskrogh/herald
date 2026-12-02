@@ -143,7 +143,7 @@ On every PR: the check-changes job (above), which keeps a change to a judge file
 
 On every PR, light or full, and on `main` after each merge: `make ci` (`golangci-lint`, `go test -race` with the unit and integration tests, `buf lint`, `buf breaking` against `main`, and a check that the sqlc and protobuf generated code is up to date). On every full PR, and on `main` after each merge: a Docker image build for each service, the end-to-end tests against the compose stack, and `scripts/scenario-timing.sh`: the behaviour comparison and the scenario invariants on the candidate's stack, with the base build's stack running the scenario beside it for the timing comparison. The scenario report (above) is on the run's page. On a failure, the services' logs, the report, the profiles and both runs' spans are uploaded with the run. `.github/workflows/ci.yml` is the record.
 
-Separately, `.github/workflows/risk-labels.yml` labels a PR `risk:migration`, `risk:wire`, `risk:state` or `risk:signing` from the paths it changes, to point the reviewer's attention. It judges nothing: no label doesn't mean no risk.
+Separately, `.github/workflows/risk-labels.yml` labels a PR `risk:migration`, `risk:wire`, `risk:state` or `risk:signing` from the paths it changes, to point the reviewer's attention. It judges nothing: no label doesn't mean no risk. The workflow manages those four: one added by hand is removed on the next push if no path matches it.
 
 ## Where a new check belongs
 
