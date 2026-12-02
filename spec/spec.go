@@ -1,5 +1,7 @@
-// Package spec holds Herald's spec, so that the code's checks and the
-// scenario's harness read the same files a person reads, from any package.
+// Package spec holds Herald's spec, so that the code's checks read the same
+// files a person reads, from any package. The scenario's harness doesn't
+// import it: it reads those files from the checkout, so that none of
+// Herald's code is in the scenario run's binary.
 package spec
 
 import "embed"

@@ -3,11 +3,15 @@ package endpointtest_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -18,7 +22,6 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/madskrogh/herald/internal/endpointtest"
-	"github.com/madskrogh/herald/internal/signing"
 )
 
 // TestMain checks that a closed Server leaves no goroutine behind.
@@ -303,25 +306,37 @@ func TestEndpointHoldsAttemptsUntilReleased(t *testing.T) {
 	}
 }
 
+// TestEndpointVerifiesSignatures checks that an Endpoint records whether each
+// Attempt it receives verifies with its secret. It signs the first vector of
+// R-42 again as of now, since the vector's own timestamp is long past.
 func TestEndpointVerifiesSignatures(t *testing.T) {
 	t.Parallel()
-	secret := signing.NewSecret()
+	v := signingVectors(t, "R-42")[0]
+	// now is the vector signed as of now, with the same secret.
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(v.secrets[0], "whsec_"))
+	if err != nil {
+		t.Fatalf("decode secret: %v", err)
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(v.id + "." + now + "." + v.body))
+	fresh := v
+	fresh.timestamp, fresh.signature = now, "v1,"+base64.StdEncoding.EncodeToString(mac.Sum(nil))
+
 	tests := []struct {
 		name string
 		// secret is the Endpoint's signing secret, unset if empty.
-		secret string
-		// signWith are the secrets the Attempt is signed with; none leaves it
-		// unsigned.
-		signWith []string
-		wantErr  bool
+		secret  string
+		header  http.Header
+		wantErr bool
 		// wantIs is the error SignatureErr must match, if any in particular.
 		wantIs error
 	}{
-		{name: "signed with its secret", secret: secret, signWith: []string{secret}},
-		{name: "signed with its secret among others", secret: secret, signWith: []string{signing.NewSecret(), secret}},
-		{name: "signed with another secret", secret: secret, signWith: []string{signing.NewSecret()}, wantErr: true, wantIs: signing.ErrNoMatchingSignature},
-		{name: "unsigned", secret: secret, wantErr: true},
-		{name: "no secret set", signWith: []string{secret}, wantErr: true},
+		{name: "signed with its secret", secret: v.secrets[0], header: fresh.header()},
+		{name: "signed with another secret", secret: signingVectors(t, "R-42")[2].secrets[0], header: fresh.header(), wantErr: true, wantIs: endpointtest.ErrNoMatchingSignature},
+		{name: "signed long ago", secret: v.secrets[0], header: v.header(), wantErr: true, wantIs: endpointtest.ErrTimestamp},
+		{name: "unsigned", secret: v.secrets[0], header: http.Header{}, wantErr: true},
+		{name: "no secret set", header: fresh.header(), wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -331,18 +346,11 @@ func TestEndpointVerifiesSignatures(t *testing.T) {
 			if tt.secret != "" {
 				ep.SetSecret(tt.secret)
 			}
-			payload := []byte(`{"invoice": 42}`)
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ep.URL, bytes.NewReader(payload))
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ep.URL, strings.NewReader(v.body))
 			if err != nil {
 				t.Fatalf("new request: %v", err)
 			}
-			if len(tt.signWith) > 0 {
-				h, err := signing.Sign("msg_1", time.Now(), payload, tt.signWith)
-				if err != nil {
-					t.Fatalf("Sign: %v", err)
-				}
-				req.Header = h
-			}
+			req.Header = tt.header
 			send(t, req)
 
 			got, err := ep.WaitAttempts(t.Context(), 1)

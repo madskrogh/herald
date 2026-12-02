@@ -24,8 +24,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/madskrogh/herald/internal/signing"
 )
 
 // Server serves fake Endpoints over HTTP.
@@ -246,7 +244,7 @@ func (e *Endpoint) record(a Attempt) Attempt {
 		// Nothing was signed.
 		a.SignatureErr = nil
 	case e.secret != "":
-		a.SignatureErr = signing.Verify(e.secret, a.Header, a.Body, a.ReceivedAt)
+		a.SignatureErr = Verify(e.secret, a.Header, a.Body, a.ReceivedAt)
 	}
 	a.Number = len(e.attempts) + 1
 	a.DeliveryNumber = 1
