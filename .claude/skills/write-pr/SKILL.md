@@ -66,7 +66,7 @@ With no rows, write "None", so an unstated decision shows as a gap in review and
 
 **Baselines.** Every baseline change in the diff that isn't new traffic (Herald behaving differently for the same traffic file) is explained by a requirement ID the PR adds or changes, or, for a defect fix, the requirement the fixed build now meets. A difference that no requirement explains is a gap in the spec: the baselines record what Herald does, the spec says what it must do. State it as a requirement in the same PR; prose alone doesn't explain it. A row for new traffic alone says so.
 
-**Traffic-file case.** A PR that fixes a defect that reached `main` adds the case that shows it to the traffic file (`docs/testing.md`, "Where a new check belongs"), with the baselines re-recorded from it ("How they are tied"). The case is the defect's Closed by in the Trace. If only a new scenario invariant can show the defect, that is a check change: it lands first, in its own PR (`CLAUDE.md`, "Checks change on their own"), and this PR's Closed by names it. A defect the scenario can't reach at all (in `herald-admin`, a migration, a script) names the test that shows it instead, and says why the scenario can't.
+**Traffic-file case.** A PR that fixes a defect that reached `main` adds the case that shows it to the traffic file (`docs/testing.md`, "Where a new check belongs"), with the baselines re-recorded from it ("How they are tied"). The case is the defect's Closed by in the Trace. If only a new scenario invariant can show the defect, that is a check change: it lands first, in its own PR (`CLAUDE.md`, "Checks change on their own"), and this PR's Closed by names it. A defect the scenario can't reach at all (in `herald-admin`, a migration, a script) names the test that shows it instead as the Closed by, and says there why the scenario can't.
 
 ## Visual
 
@@ -126,7 +126,7 @@ Never left out. A table of **only what the CI run on `HEAD` can't show**: What, 
 - What CI's run shows isn't listed, neither as verified nor as a gap. That includes `make ci`, the end-to-end tests and the scenario.
 - A local run that was skipped isn't a gap, and nor are the jobs a light PR skips.
 - **Assumed:** a load-bearing claim you didn't check, and any assumption you know you made. No generic filler ("assumes the database is available"). The list is never complete; don't present it as if it were.
-- **The local scenario run** (`CLAUDE.md`, Workflow step 6) adds to this only when something moved in its `report.md`: a behaviour difference, a broken invariant or a statistic beyond its margin (`docs/testing.md`, "The scenario report"). A baseline re-recorded for a difference is in Requirements, not here. For anything else that moved, the row says what moved and what is still unexplained.
+- **The local scenario run** (`CLAUDE.md`, Workflow step 6) adds to this only when something moved in its `report.md`: a behaviour difference, a broken invariant or a statistic beyond its margin (`docs/testing.md`, "The scenario report"). A baseline re-recorded for a difference is in Requirements, not here. For anything else that moved, the row says what moved and what is still unexplained. It stays even though CI runs the scenario too: CI's run may not move the same way, so it can't show what the local run saw.
 - **A performance claim** the CI run can't show is a row, with the relevant part of the run's profile diff (`OUT/profiles/diff.txt`), or of `make profile`'s, in a collapsed block under the table.
 
 ## Surprises and scope left out

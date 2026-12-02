@@ -53,8 +53,10 @@ jobs:
             # services send each other.
             case $path in
               api/*.proto | proto/*.proto | docs/openapi/* | \
-                internal/tenantapi/testdata/*.golden | internal/handoff/* | \
-                internal/deliveryread/* | internal/deliveryreplay/*) wire=1 ;;
+                internal/tenantapi/* | internal/handoff/* | \
+                internal/deliveryread/* | internal/deliveryreplay/* | \
+                internal/outbox/relay.go | internal/delivery/intake.go | \
+                internal/delivery/read.go | internal/delivery/replay.go) wire=1 ;;
             esac
             # The code that sets where a Message, Delivery or lease stands,
             # or decides which value that gets.
@@ -66,11 +68,14 @@ jobs:
                 internal/ingest/message.go | internal/ingest/outbox.go | \
                 internal/ingest/queries.sql | internal/outbox/* | internal/retry/*) state=1 ;;
             esac
-            # Signing, signing secrets and their encryption. workers.go
-            # builds the signed request.
+            # Where signing secrets are made, encrypted, chosen and signed
+            # with, not every file that carries them. workers.go builds the
+            # signed request.
             case $path in
               internal/signing/* | internal/keyring/* | \
-                internal/tenantapi/endpoint.go | internal/delivery/workers.go) signing=1 ;;
+                internal/tenantapi/endpoint.go | internal/tenantapi/delivery.go | \
+                internal/ingest/endpoint.go | internal/ingest/replay.go | \
+                internal/delivery/workers.go) signing=1 ;;
             esac
           done <<<"$paths"
 

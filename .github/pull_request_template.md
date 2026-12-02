@@ -33,7 +33,8 @@ the table with "None".
 <!--
 Visual: only for a state change, a cross-service flow, or a change to what Endpoints or Tenants
 receive (write-pr, "Visual"). Otherwise delete it. Under a heading that says what it shows: a
-statechart, a sequence diagram or a before/after example, then one line on what's new.
+statechart, a sequence diagram or a before/after example, then one line on what's new. Above a diagram,
+say it was drawn by hand from the code and not checked by a tool.
 -->
 
 ## _What the visual shows_
