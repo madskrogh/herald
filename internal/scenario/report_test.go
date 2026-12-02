@@ -1,6 +1,7 @@
 package scenario_test
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/madskrogh/herald/internal/scenario"
 )
+
+var update = flag.Bool("update", false, "rewrite the golden files instead of comparing with them")
 
 // TestWriteReport checks the report of each kind of run against its golden
 // file in testdata; -update rewrites them.

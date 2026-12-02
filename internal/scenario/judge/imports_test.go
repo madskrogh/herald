@@ -1,4 +1,4 @@
-package scenario_test
+package judge_test
 
 import (
 	"os/exec"
@@ -15,7 +15,7 @@ func TestHarnessDoesNotImportHerald(t *testing.T) {
 	t.Parallel()
 
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-test",
-		"-f", "{{.ImportPath}}", ".", "../e2e").Output()
+		"-f", "{{.ImportPath}}", ".", "..", "../../e2e").Output()
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
