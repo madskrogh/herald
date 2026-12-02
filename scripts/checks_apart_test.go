@@ -178,16 +178,15 @@ func TestChecksApart(t *testing.T) {
 			output: []string{"judge files:\n  internal/e2e/postgres/schema/00002_empty.sql\n"},
 		},
 		{
-			// Only the schema's SQL: a line removed from the Go that embeds
-			// it, such as its go:embed directive, can empty the schema.
-			name:     "a removal-only diff to the harness schema's Go and a judged file",
-			existing: []string{"internal/e2e/postgres/schema/embed.go"},
+			// Only the schema's SQL counts as removable.
+			name:     "a removal-only diff to a file under the harness schema that isn't SQL, and a judged file",
+			existing: []string{"internal/e2e/postgres/schema/notes.md"},
 			change: func(t *testing.T, dir string) {
-				removeLine(t, dir, "internal/e2e/postgres/schema/embed.go")
+				removeLine(t, dir, "internal/e2e/postgres/schema/notes.md")
 				write(t, dir, "internal/delivery/worker.go")
 			},
 			fails:  true,
-			output: []string{"judge files:\n  internal/e2e/postgres/schema/embed.go\n"},
+			output: []string{"judge files:\n  internal/e2e/postgres/schema/notes.md\n"},
 		},
 		{
 			// Only the column list, the harness schema and its models: the
@@ -337,7 +336,7 @@ func TestChecksApartSortsEachFile(t *testing.T) {
 		{"internal/e2e/run_spans.sql", judge},
 		{"internal/e2e/postgres/queries.sql", judge},
 		{"internal/e2e/postgres/schema/00001_column_list.sql", judge},
-		{"internal/e2e/postgres/schema/embed.go", judge},
+		{"internal/e2e/postgres/schema/notes.md", judge},
 		{"internal/e2e/e2edb/queries.sql.go", judge},
 		{"internal/e2e/e2edb/models.go", judge},
 		{"internal/e2e/e2edb/db.go", judge},

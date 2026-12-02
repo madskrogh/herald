@@ -55,10 +55,9 @@ kind() {
     spec/postgres-columns.md | internal/e2e/postgres/schema/*.sql | \
       internal/e2e/e2edb/models.go) echo removable ;;
     # The queries the checks read spans and the final state with, the rest
-    # of the code sqlc generates from them, and the rest of the harness
-    # schema, such as the Go that embeds it. Removing a line from a query
-    # can widen what it lets through, and removing a go:embed directive can
-    # empty the schema, so any change is a judge's. The end-to-end tests'
+    # of the code sqlc generates from them, and any other file under the
+    # harness schema. Removing a line from a query can widen what it lets
+    # through, so any change is a judge's. The end-to-end tests'
     # Go code isn't here: a feature adds its end-to-end tests with its code.
     internal/e2e/*.sql | internal/e2e/e2edb/* | internal/e2e/postgres/schema/*) echo judge ;;
     # The code that holds Herald's migrations to the column list.
