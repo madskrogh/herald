@@ -51,14 +51,15 @@ jobs:
             case $path in
               internal/*/migrations/*.sql) migration=1 ;;
             esac
-            # What crosses a process boundary: the Tenant API and what the
-            # services send each other.
+            # What crosses a process boundary: the Tenant API, what the
+            # services send each other, and what Endpoints receive.
             case $path in
               api/*.proto | proto/*.proto | docs/openapi/* | \
                 internal/tenantapi/* | internal/handoff/* | \
                 internal/deliveryread/* | internal/deliveryreplay/* | \
                 internal/outbox/relay.go | internal/delivery/intake.go | \
-                internal/delivery/read.go | internal/delivery/replay.go) wire=1 ;;
+                internal/delivery/read.go | internal/delivery/replay.go | \
+                internal/delivery/workers.go) wire=1 ;;
             esac
             # The code that sets where a Message, Delivery or lease stands,
             # or decides which value that gets.
