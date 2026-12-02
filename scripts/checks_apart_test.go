@@ -604,10 +604,14 @@ func TestCIChangesStep(t *testing.T) {
 		name   string
 		script string // the base's copy; none if empty
 		change string
-		want   string
+		// rewrites is whether the PR also changes the script, to one that
+		// calls every change light: the base's copy must be the one run.
+		rewrites bool
+		want     string
 	}{
 		{name: "a light change", script: string(current), change: "README.md", want: "light"},
 		{name: "a full change", script: string(current), change: "internal/delivery/worker.go", want: "full"},
+		{name: "a PR that makes itself light", script: string(current), change: "internal/delivery/worker.go", rewrites: true, want: "full"},
 		{
 			// As main's was before the mode: it takes --scope for the
 			// base, which git doesn't know.
@@ -633,18 +637,11 @@ func TestCIChangesStep(t *testing.T) {
 			}
 			commit(t, dir, "base")
 			write(t, dir, tt.change)
-			// The PR's own script, which must not be the one run.
-			write(t, dir, "scripts/checks-apart.sh")
-			rewrite(t, dir, "scripts/checks-apart.sh", func([]byte) []byte { return []byte("echo light\n") })
-			commit(t, dir, "change")
-
-			// The PR's script is itself a full change, so a light case
-			// has it on the base side too.
-			if tt.want == "light" {
-				git(t, dir, "reset", "-q", "--hard", "HEAD^")
-				write(t, dir, tt.change)
-				commit(t, dir, "change")
+			if tt.rewrites {
+				write(t, dir, "scripts/checks-apart.sh")
+				rewrite(t, dir, "scripts/checks-apart.sh", func([]byte) []byte { return []byte("echo light\n") })
 			}
+			commit(t, dir, "change")
 
 			output := filepath.Join(t.TempDir(), "output")
 			// The shell GitHub runs a step in when it names none.

@@ -26,7 +26,7 @@ The reviewer works like a coach. They hold the context (the business, the users,
 - Review findings and their outcomes, with the reason given for each and the rejection review's verdict.
 - Evidence for load-bearing claims: tests, file and line, logs, queries.
 - What you ran to verify the change, with results, and what you didn't check.
-- The `report.md` of the `make scenario-timing` run against `origin/main` before the PR opened (`CLAUDE.md`, Workflow step 6), and each baseline the diff re-records.
+- The `report.md` of the `make scenario-timing` run against `origin/main` before the PR opened (`CLAUDE.md`, Workflow step 6), unless the PR is light, and each baseline the diff re-records.
 - Each review that ran: its model, its effort if it takes one, and the setup commit it ran on.
 - Whether this fixes a defect found after the pre-PR reviews: the PR that shipped it, and its trace (`CLAUDE.md`, "What the history records"). A defect that reached `main` (labelled `bug`, or with a `Regression from #<n>` trace) also needs the traffic-file case that shows it.
 - The "Raised by the human" comments on the issue.

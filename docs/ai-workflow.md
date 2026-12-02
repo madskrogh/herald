@@ -22,7 +22,7 @@ Herald is built with Claude Code as a pair programmer. This document describes t
 
 ## The loop for one task
 
-An issue takes one PR, or two when it needs a judge change as well as a change that judge covers (see "Checks change on their own"): the judge PR first. Each PR has its own branch, worktree and agent session. Every PR links an issue; one whose only reason is to let an issue land links that issue and needs none of its own.
+An issue takes one PR, or two when it needs a judge change as well as a change that judge covers, in the order `docs/testing.md` ("Check changes") gives. Each PR has its own branch, worktree and agent session. Every PR links an issue; one whose only reason is to let an issue land links that issue and needs none of its own.
 
 1. **Issue.** The task is a GitHub issue, small enough for one PR, or two. It states the problem and the change in plain words, and names the requirement IDs it touches; the spec text itself is written in the PR. Before it is filed, its scope is sorted by kind of file, and an issue with both judge and judged files says which PR comes first and what each holds (`CLAUDE.md`, "Writing an issue").
 2. **Start.** `claude -w issue-12` starts a session in worktree `issue-12` on branch `worktree-issue-12`, created from `origin/main`. Naming the worktree after its issue (`issue-12-judge` for its judge PR) lets a later session find it and resume the work. The agent reads the issue with its comments, where earlier decisions are recorded.
@@ -123,7 +123,7 @@ Until the end-to-end tests and the scenario harness stop importing Herald's own 
 | Every issue or PR comment the agent posts with `gh` | The `Agent:` line (PreToolUse hook) | The comment can't be taken back once posted, and the history needs to tell agent from human |
 | Before every push | `make ci` | The full gate, run locally so problems never reach the PR |
 | Once, before the PR opens, unless the change is light | `make scenario-timing` against `origin/main`: the behaviour comparison, the scenario invariants and the timing comparison | Shows the agent what its change did, and gives the PR its Verification; it takes about five minutes and two stacks, too much to run before every push |
-| Every PR | CI runs `make ci` and the check-changes job, and, unless the PR is light (`scripts/checks-apart.sh --scope` lists what is), the Docker image builds, the end-to-end tests and `make scenario-timing` against `main`. `main` runs all but the check-changes job after each merge | The source of truth; `make ci` keeps local and CI identical for the checks that need no stack |
+| Every PR | CI runs `make ci` and the check-changes job, and, unless the PR is light (`scripts/checks-apart.sh --scope` says which), the Docker image builds, the end-to-end tests and `make scenario-timing` against `main`. `main` runs all but the check-changes job after each merge | The source of truth; `make ci` keeps local and CI identical for the checks that need no stack |
 | Optional: when evaluating a milestone or a large feature change | The regeneration audit, scoped to the part that changed | Finds the decisions the reviews didn't recognise; too costly to run on a schedule or in full |
 
 Package-wide checks such as `go vet` don't run on every edit: mid-refactor, half-finished code fails them on purpose, and feeding that back to the agent makes it patch code it is about to rewrite.
