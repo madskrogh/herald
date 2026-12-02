@@ -4,7 +4,7 @@ This ADR supersedes one bullet of [ADR 0008](0008-testing-design.md)'s "Conseque
 
 - "Every PR is to run the end-to-end tests, the comparison and the invariants, which adds the full stack and two scenario runs (the candidate, and `main` for timing) to its CI time. The telemetry statistics, the `main` run and running all of it on every PR came with #81 (`docs/testing.md`)."
 
-Instead, every PR that isn't light, and `main` after each merge, runs the end-to-end tests, the comparison and the invariants. A PR is light when nothing it changes can change what the image builds, the end-to-end tests or the scenario find: it changes only agent setup or prose, and not all prose counts, since Herald reads some of it. `scripts/checks-apart.sh --scope <base>` decides which PRs are light, and anything it doesn't know to be light is not.
+Instead, every PR that isn't light, and `main` after each merge, runs the end-to-end tests, the comparison and the invariants. A PR is light when nothing it changes can change what the image builds, the end-to-end tests or the scenario find. `scripts/checks-apart.sh --scope <base>` decides which PRs are light, and anything it doesn't know to be light is not.
 
 A light PR skips the image builds too, which 0008 doesn't speak of. The checks need the images built, the full stack and, for timing, two scenario runs, which is minutes of CI time. On a light PR they can find nothing the PR did, and many PRs are light: 14 of the last 40 merged when this was decided ([#226](https://github.com/madskrogh/herald/issues/226)).
 
