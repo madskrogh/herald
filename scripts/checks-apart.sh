@@ -69,9 +69,17 @@ kind() {
     # The queries the checks read spans and the final state with, the rest
     # of the code sqlc generates from them, and any other file under the
     # harness schema. Removing a line from a query can widen what it lets
-    # through, so any change is a judge's. The end-to-end tests'
-    # Go code isn't here: a feature adds its end-to-end tests with its code.
+    # through, so any change is a judge's.
     internal/e2e/*.sql | internal/e2e/e2edb/* | internal/e2e/postgres/schema/*) echo judge ;;
+    # The harness's Go code the scenario's checks rest on: the check
+    # queries' runner, the reads and the span schema check. The rest of
+    # internal/e2e/, the end-to-end tests and their helpers, isn't here: a
+    # feature adds its end-to-end tests with its code.
+    internal/e2e/queries.go | internal/e2e/reads.go | internal/e2e/schema.go) echo judge ;;
+    # The span schema's checker, the fake Endpoints, which record what the
+    # checks judge and verify its signatures, and the parser that reads the
+    # spec's tables for them. All are built into the run's binary.
+    internal/spanschema/* | internal/endpointtest/* | internal/spec/*) echo judge ;;
     # The code that holds Herald's migrations to the column list.
     internal/pgcolumns/*) echo judge ;;
     # What runs the checks and the profiles, and this job.

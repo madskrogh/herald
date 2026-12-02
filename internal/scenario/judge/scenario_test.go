@@ -22,6 +22,9 @@ var (
 	update   = flag.Bool("update", false, "record new baselines instead of comparing with them")
 	out      = flag.String("out", "", "write the run's statistics to `dir`/statistics.json, for the timing comparison, and what it found to dir/result.json and dir/report.md")
 	baseOnly = flag.Bool("base", false, "run as the base build of the timing comparison: only run the scenario and write its statistics, neither comparing with the baselines nor checking the invariants")
+	// The scripts that run the scenario pass it: they decide that a run
+	// happens, so a stack they can't name is a failure, not a skip.
+	requireStack = flag.Bool("require-stack", false, "fail, rather than skip, when the stack's settings are missing")
 )
 
 const (
@@ -52,7 +55,7 @@ const runTimeout = 15 * time.Minute
 // same reason it doesn't run in parallel. Run it with make
 // scenario-compare, make scenario-record or make scenario-timing.
 func TestScenario(t *testing.T) {
-	if testing.Short() {
+	if testing.Short() && !*requireStack {
 		t.Skip("end-to-end")
 	}
 	cfg, ok, err := e2e.ConfigFromEnv(os.Getenv)
@@ -60,6 +63,9 @@ func TestScenario(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !ok {
+		if *requireStack {
+			t.Fatal("no stack: HERALD_E2E_API_URL is not set (scripts/stack-env.sh)")
+		}
 		t.Skip("no stack: run with make scenario-compare")
 	}
 	// What the run found, written once it ends however it ends; stop ends

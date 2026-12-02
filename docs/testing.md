@@ -82,6 +82,8 @@ The comparison rests on two committed files, an input and an output.
 - **Can't catch:** wrong behaviour that breaks no stated rule, which is what the comparison is for. Every check fails on missing data, so a check can't pass on nothing; but a rule nobody wrote down isn't checked.
 - **Run:** after every scenario run, in the same `make scenario-compare`, `make scenario-record` or `make scenario-timing` (on the candidate's run only), so on every full PR.
 
+The edge checks verify each Attempt's signature with the harness's own code, written from R-42 and R-43. It also fails an Attempt whose `webhook-timestamp` is more than 5 minutes from when the Endpoint received it, either way. That is a tolerance of the check on R-42's "the time the Attempt is made", not something Herald promises: it is the tolerance Standard Webhooks' libraries verify with, so an Attempt beyond it would be refused by an Endpoint that uses one.
+
 ## The scenario report
 
 Every scenario run with `OUT` writes one report, `OUT/report.md`, with everything the run found, so a PR states its result from that file and CI shows it on the run's page:
@@ -100,7 +102,23 @@ A rule that forbids changes going together does so only when the combination is 
 - **Helpers** go with either, because changing them can't make a check pass: the checks' own unit tests, which a span schema change breaks, and which are kept out of the scenario run's binary by keeping the tests that judge Herald in a package of their own; a diff that only removes lines from the column list, the harness schema's existing SQL files, or the models sqlc generates from them, which leaves the harness fewer columns to write; and a diff to the judge side's sqlc-generated code that changes only the version line of the generated header, a comment, as a sqlc upgrade does. The rest of the scenario's package is not, since it is built into the run's binary, where an `init()` could loosen a margin; nor is a read or a fault: a read that drops a repeat hides a duplicate, and a fault that doesn't happen leaves untested what it was there to test. Nor is a line removed from a check query, which can widen what it lets through.
 - **Judged files** are everything else, Herald first. The three baselines are judged files: a PR re-records them with the change that moves them.
 
-`kind()` in `scripts/checks-apart.sh` is the list, with each file's reason. Not everything that feeds the checks is a judge file yet: the end-to-end harness's own Go code, which reads through the Tenant API, loads the check queries and checks spans against the span schema, and the other packages built into the scenario run's binary, are still judged files.
+`kind()` in `scripts/checks-apart.sh` is the list, with each file's reason. Of the end-to-end harness, the code the scenario's checks rest on is a judge file: the check queries' runner, the reads, the span schema check, the fake Endpoints and the spec's parser.
+
+### What the run's binary holds
+
+The scenario run's binary holds none of Herald's code: an `init()` there could loosen a check, and a check that used Herald's code would grade it by its own logic. A test in `internal/scenario/judge` lists the binary's packages and fails on any but the standard library, the harness's packages, and the third-party modules it uses, none of them replaced or vendored.
+
+### The run can't skip
+
+Plain `go test` skips the scenario when no stack is named in its environment. The scripts that run it pass `-require-stack`, so missing settings fail the run instead. CI runs `scripts/scenario-timing.sh` itself, not through the `Makefile`, which is a judged file.
+
+### What judged files can still do to the run
+
+These are known gaps, left to review:
+
+- **Point it elsewhere.** `scripts/stack-env.sh` names the stack, and is a judged file: a rewrite could point the candidate's run at the base build's stack. Making it a judge file wouldn't close this, because it reads `.env`, which `make up` writes through the `Makefile` and `scripts/worktree-env.sh`, both judged.
+- **Run beside it.** `make up` and `scripts/stack-env.sh` are judged code that the job runs, so they could also change the checkout, or the environment of the run, before it starts.
+- **Build into it.** The rest of `internal/e2e/`, the end-to-end tests' helpers, is judged and is in the run's binary, so an `init()` there runs in it. Its code also creates the run's Tenant, Applications and Endpoints and sends its Messages.
 
 - **The job.** On every PR, CI runs `scripts/checks-apart.sh`, which fails when the PR changes a judge file together with a judged file, and lists both sets. A file renamed counts at both paths. CI runs `main`'s copy of the script, so a PR that changes the list is judged by the list before it. Run it before pushing with `scripts/checks-apart.sh origin/main`.
 - **A change that needs a new or changed check** is two PRs: the judge first, then the change. A column for the column list is added by a migration first, then named in the list. A column dropped may leave the list in the PR whose migration drops it, since the list's diff only removes lines, or before it.
@@ -121,7 +139,7 @@ Not a test, and not a gate: CPU time on a small, I/O-bound scenario is noise. `m
 
 ## CI
 
-On every PR: the check-changes job (above), which keeps a change to a judge file out of a PR that changes a judged file. A PR is **light** when every file it changes is agent setup or prose: nothing it changes can change what the image builds, the end-to-end tests or the scenario find. `scripts/checks-apart.sh --scope <base>` prints `light` or `full`, and is the one list of light paths; a path it doesn't name is full. A light PR skips those three jobs. CI runs the base's copy of the script, so a PR can't make itself light, and anything but its exact `light` runs them.
+On every PR: the check-changes job (above), which keeps a change to a judge file out of a PR that changes a judged file. A PR is **light** when every file it changes is agent setup or prose: nothing it changes can change what the image builds, the end-to-end tests or the scenario find. `scripts/checks-apart.sh --scope <base>` prints `light` or `full`, and is the one list of light paths; a path it doesn't name is full. A light PR skips those three jobs. A light path comes off the list no later than the change that makes Herald or the checks read it ([ADR 0014](adr/0014-light-prs-skip-the-stack.md)). A test holds this for embedded files: a change to any file `go list` reports as embedded must be full. It doesn't cover files read at run time by a path the code computes, as the span schema's checker reads `spec/`. CI runs the base's copy of the script, so a PR can't make itself light, and anything but its exact `light` runs them.
 
 On every PR, light or full, and on `main` after each merge: `make ci` (`golangci-lint`, `go test -race` with the unit and integration tests, `buf lint`, `buf breaking` against `main`, and a check that the sqlc and protobuf generated code is up to date). On every full PR, and on `main` after each merge: a Docker image build for each service, the end-to-end tests against the compose stack, and `make scenario-timing`: the behaviour comparison and the scenario invariants on the candidate's stack, with the base build's stack running the scenario beside it for the timing comparison. The scenario report (above) is on the run's page. On a failure, the services' logs, the report, the profiles and both runs' spans are uploaded with the run. `.github/workflows/ci.yml` is the record.
 
