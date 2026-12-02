@@ -10,7 +10,8 @@ import (
 // of Idempotency-Key the comparison depends on, and that every Endpoint gets
 // a Delivery. It also checks that s gives no Endpoint more Deliveries in a
 // phase than keeps its timing the same from run to run. It returns each
-// rule s breaks.
+// rule s breaks. Tests use it: the judge package's, on the committed
+// traffic file, and the generator's, on its drafts.
 func CheckCoverage(s Scenario) []error {
 	var problems []error
 	add := func(format string, args ...any) { problems = append(problems, fmt.Errorf(format, args...)) }

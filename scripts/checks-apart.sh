@@ -54,14 +54,15 @@ kind() {
     # match it, and the models sqlc generates from the schema. Fewer
     # columns the harness may write is a tighter check, so a diff that only
     # removes lines goes with either.
-    spec/postgres-columns.md | internal/e2e/postgres/schema/* | \
+    spec/postgres-columns.md | internal/e2e/postgres/schema/*.sql | \
       internal/e2e/e2edb/models.go) echo removable ;;
-    # The queries the checks read spans and the final state with, and the
-    # rest of the code sqlc generates from them. Removing a line from a
-    # query can widen what it lets through, so any change is a judge's. The
-    # end-to-end tests' Go code isn't here: a feature adds its end-to-end
-    # tests with its code.
-    internal/e2e/*.sql | internal/e2e/e2edb/*) echo judge ;;
+    # The queries the checks read spans and the final state with, the rest
+    # of the code sqlc generates from them, and the rest of the harness
+    # schema, such as the Go that embeds it. Removing a line from a query
+    # can widen what it lets through, and removing a go:embed directive can
+    # empty the schema, so any change is a judge's. The end-to-end tests'
+    # Go code isn't here: a feature adds its end-to-end tests with its code.
+    internal/e2e/*.sql | internal/e2e/e2edb/* | internal/e2e/postgres/schema/*) echo judge ;;
     # The code that holds Herald's migrations to the column list.
     internal/pgcolumns/*) echo judge ;;
     # What runs the checks and the profiles, and this job.
@@ -87,9 +88,11 @@ since=$(git merge-base "$base" HEAD 2>/dev/null) || {
 }
 
 # removes_only reports whether the change to path $1 only removes lines. A
-# binary file's diff counts no lines, and isn't removal-only.
+# file the change adds isn't removal-only, even empty, and nor is a binary
+# file, whose diff counts no lines.
 removes_only() {
   local added
+  git cat-file -e "$since:$1" 2>/dev/null || return 1
   added=$(git diff --numstat --no-renames "$since" HEAD -- ":(literal)$1" | cut -f1)
   [[ $added == 0 ]]
 }
