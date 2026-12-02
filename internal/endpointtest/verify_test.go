@@ -96,12 +96,9 @@ func TestVerifyAcceptsTheSpecsSignatures(t *testing.T) {
 	}
 }
 
-// errBadSecret and errBadID stand for the rejections of a secret or an ID
-// that Standard Webhooks doesn't allow, which Verify gives no error value.
-var (
-	errBadSecret = errors.New("rejected for its secret")
-	errBadID     = errors.New("rejected for its webhook-id")
-)
+// errBadSecret stands for the rejection of a secret that Standard Webhooks
+// doesn't allow, which Verify gives no error value.
+var errBadSecret = errors.New("rejected for its secret")
 
 // TestVerifyRejects changes one thing at a time in the first vector of R-42,
 // which each change makes break R-42.
@@ -127,7 +124,6 @@ func TestVerifyRejects(t *testing.T) {
 		{"secret with no key", func(in *input) { in.secret = "whsec_" }, nil},
 		{"23-byte key", func(in *input) { in.secret = "whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 23)) }, errBadSecret},
 		{"65-byte key", func(in *input) { in.secret = "whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 65)) }, errBadSecret},
-		{"id with a dot", func(in *input) { in.header.Set("webhook-id", "a.b") }, errBadID},
 		{"body changed", func(in *input) { in.body += " " }, endpointtest.ErrNoMatchingSignature},
 		{"id changed", func(in *input) { in.header.Set("webhook-id", v.id+"x") }, endpointtest.ErrNoMatchingSignature},
 		{"no id", func(in *input) { in.header.Del("webhook-id") }, nil},
@@ -154,7 +150,7 @@ func TestVerifyRejects(t *testing.T) {
 			switch {
 			case err == nil:
 				t.Error("Verify = nil, want an error")
-			case errors.Is(tt.want, errBadSecret) || errors.Is(tt.want, errBadID):
+			case errors.Is(tt.want, errBadSecret):
 				// Rejected for what it is, not for the signature no longer
 				// matching.
 				if errors.Is(err, endpointtest.ErrNoMatchingSignature) {

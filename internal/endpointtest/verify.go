@@ -49,9 +49,10 @@ func Verify(secret string, h http.Header, body []byte, now time.Time) error {
 		return errors.New("signing secret holds no base64 key of 24 to 64 bytes")
 	}
 	id := h.Get("webhook-id")
-	// A "." would let another ID and body give the same signed content.
-	if id == "" || strings.Contains(id, ".") {
-		return fmt.Errorf("webhook-id %q is empty or holds a dot", id)
+	// Which ID it must be is R-6's, which the scenario's edge check holds
+	// Herald to.
+	if id == "" {
+		return errors.New("no webhook-id")
 	}
 	timestamp := h.Get("webhook-timestamp")
 	unix, err := strconv.ParseInt(timestamp, 10, 64)
