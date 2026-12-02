@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 	"uuid"
@@ -148,6 +149,12 @@ func (s *Stack) Close() {
 	s.pool.Close()
 }
 
+// The harness reads Herald's Postgres only through the columns in the column
+// list (spec/postgres-columns.md), with its own queries (postgres/), never
+// through Herald's stores: so it holds any build to the list, not to the
+// code's own reading of its tables. Deliveries and Attempts come from the
+// Delivery API, not from Postgres.
+
 // NewTenant creates a Tenant with an API key, writing only the columns the
 // column list says the scenario sets, as herald-admin does (R-85).
 func (s *Stack) NewTenant(ctx context.Context, name string) (*Tenant, error) {
@@ -164,6 +171,10 @@ func (s *Stack) NewTenant(ctx context.Context, name string) (*Tenant, error) {
 		return nil, fmt.Errorf("create api key for tenant %s: %w", id, err)
 	}
 	return &Tenant{ID: id, stack: s, apiKey: key}, nil
+}
+
+func anyPending(deliveries []Delivery) bool {
+	return slices.ContainsFunc(deliveries, func(d Delivery) bool { return d.State == StatePending })
 }
 
 // pollInterval is how often poll checks the stack's state. The stack runs in
@@ -186,35 +197,6 @@ func poll(ctx context.Context, check func() (done bool, err error)) error {
 			return context.Cause(ctx)
 		}
 	}
-}
-
-// GoroutineProfile returns the service's goroutine profile, in pprof's
-// debug=1 text. Each request has a connection of its own, closed after it,
-// so the profiles a caller compares don't count a connection kept from the
-// one before.
-func (s *Stack) GoroutineProfile(ctx context.Context, service string) ([]byte, error) {
-	base := s.pprofURLs[service]
-	if base == "" {
-		return nil, fmt.Errorf("goroutine profile of %s: no pprof URL for it", service)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/debug/pprof/goroutine?debug=1", nil)
-	if err != nil {
-		return nil, fmt.Errorf("goroutine profile of %s: %w", service, err)
-	}
-	req.Close = true
-	res, err := s.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("goroutine profile of %s: %w", service, err)
-	}
-	defer res.Body.Close()
-	data, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, fmt.Errorf("goroutine profile of %s: read: %w", service, err)
-	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("goroutine profile of %s: %w", service, &StatusError{Code: res.StatusCode, Body: data})
-	}
-	return data, nil
 }
 
 // CloseIdleConnections closes the connections to the Tenant API that the
@@ -356,33 +338,6 @@ func (t *Tenant) ListMessages(ctx context.Context, applicationID string, pageSiz
 	}
 }
 
-// ListDeliveries lists the Deliveries of a Message through the Tenant API, in
-// the order it returns them (R-126), following next_page_token to the last
-// page. It fails if a page's next_page_token is the token that asked for it.
-func (t *Tenant) ListDeliveries(ctx context.Context, messageID uuid.UUID) ([]Delivery, error) {
-	path := "/v1/messages/" + messageID.String() + "/deliveries"
-	var deliveries []Delivery
-	err := t.eachPage(path, func(query url.Values) (string, error) {
-		var resp struct {
-			Deliveries []struct {
-				ID         uuid.UUID `json:"id"`
-				MessageID  uuid.UUID `json:"message_id"`
-				EndpointID uuid.UUID `json:"endpoint_id"`
-				State      string    `json:"state"`
-			} `json:"deliveries"`
-			NextPageToken string `json:"next_page_token"`
-		}
-		if err := t.request(ctx, http.MethodGet, path, query, nil, nil, &resp); err != nil {
-			return "", err
-		}
-		for _, d := range resp.Deliveries {
-			deliveries = append(deliveries, Delivery{ID: d.ID, MessageID: d.MessageID, EndpointID: d.EndpointID, State: DeliveryState(d.State)})
-		}
-		return resp.NextPageToken, nil
-	})
-	return deliveries, err
-}
-
 // WaitFinishedDeliveries waits until the Tenant API lists Deliveries for the
 // Message and none is pending, and returns them.
 func (t *Tenant) WaitFinishedDeliveries(ctx context.Context, messageID uuid.UUID) ([]Delivery, error) {
@@ -396,51 +351,6 @@ func (t *Tenant) WaitFinishedDeliveries(ctx context.Context, messageID uuid.UUID
 		return deliveries, fmt.Errorf("message %s: %d Deliveries, waiting for all to finish: %w", messageID, len(deliveries), err)
 	}
 	return deliveries, nil
-}
-
-// RecordedAttempt is what the Tenant API's list Attempts call gives of an
-// Attempt (R-127).
-type RecordedAttempt struct {
-	Replay       int
-	Number       int
-	StatusCode   int
-	LatencyMs    int64
-	ResponseBody string
-	Error        string
-}
-
-// ListAttempts lists the Attempts Herald recorded for a Delivery through the
-// Tenant API, oldest first (R-127), following next_page_token to the last
-// page.
-func (t *Tenant) ListAttempts(ctx context.Context, deliveryID uuid.UUID) ([]RecordedAttempt, error) {
-	path := "/v1/deliveries/" + deliveryID.String() + "/attempts"
-	var attempts []RecordedAttempt
-	err := t.eachPage(path, func(query url.Values) (string, error) {
-		var resp struct {
-			Attempts []struct {
-				Replay       int    `json:"replay"`
-				Number       int    `json:"number"`
-				StatusCode   int    `json:"status_code"`
-				LatencyMs    string `json:"latency_ms"`
-				ResponseBody string `json:"response_body"`
-				Error        string `json:"error"`
-			} `json:"attempts"`
-			NextPageToken string `json:"next_page_token"`
-		}
-		if err := t.request(ctx, http.MethodGet, path, query, nil, nil, &resp); err != nil {
-			return "", err
-		}
-		for _, a := range resp.Attempts {
-			// int64 is a string in JSON.
-			latency, err := strconv.ParseInt(a.LatencyMs, 10, 64)
-			if err != nil {
-				return "", fmt.Errorf("GET %s: latency_ms %q: %w", path, a.LatencyMs, err)
-			}
-			attempts = append(attempts, RecordedAttempt{Replay: a.Replay, Number: a.Number, StatusCode: a.StatusCode, LatencyMs: latency, ResponseBody: a.ResponseBody, Error: a.Error})
-		}
-		return resp.NextPageToken, nil
-	})
-	return attempts, err
 }
 
 // WaitAttempts waits until the Tenant API lists at least n Attempts for the
@@ -466,30 +376,6 @@ func (t *Tenant) ReplayDelivery(ctx context.Context, deliveryID uuid.UUID) (int,
 	}
 	err := t.request(ctx, http.MethodPost, "/v1/deliveries/"+deliveryID.String()+"/replay", nil, nil, nil, &resp)
 	return resp.Replay, err
-}
-
-// eachPage calls page for each page of the list at path, the first with no
-// page_token and each next with the token the one before returned, until a
-// page returns none. It fails if a page returns the token that asked for it,
-// which would never reach the last page.
-func (t *Tenant) eachPage(path string, page func(query url.Values) (next string, err error)) error {
-	token := ""
-	for {
-		query := url.Values{}
-		if token != "" {
-			query.Set("page_token", token)
-		}
-		next, err := page(query)
-		switch {
-		case err != nil:
-			return err
-		case next == "":
-			return nil
-		case next == token:
-			return fmt.Errorf("GET %s: page_token %q returned itself as next_page_token", path, token)
-		}
-		token = next
-	}
 }
 
 // call POSTs body as JSON to path and decodes the response into resp.

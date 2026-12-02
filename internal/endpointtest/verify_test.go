@@ -1,0 +1,143 @@
+package endpointtest_test
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/madskrogh/herald/internal/endpointtest"
+	"github.com/madskrogh/herald/internal/spec"
+)
+
+// signingVector is a row of the vectors of R-42 or R-43.
+type signingVector struct {
+	line                           int
+	secrets                        []string
+	id, timestamp, body, signature string
+	at                             time.Time
+}
+
+func (v signingVector) header() http.Header {
+	h := http.Header{}
+	h.Set("webhook-id", v.id)
+	h.Set("webhook-timestamp", v.timestamp)
+	h.Set("webhook-signature", v.signature)
+	return h
+}
+
+// signingVectors reads the vectors of requirement id from the spec.
+func signingVectors(t *testing.T, id string) []signingVector {
+	t.Helper()
+	tables, err := spec.Vectors(os.DirFS("../../spec"), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors []signingVector
+	for _, table := range tables {
+		records, err := table.Records()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range records {
+			cell := func(column string) string {
+				v, ok := spec.Backticked(r.Cells[column])
+				if !ok {
+					t.Fatalf("%s line %d: %s %q is not one value in backticks", id, r.Line, column, r.Cells[column])
+				}
+				return v
+			}
+			secrets := r.Cells["Signing secret"] + r.Cells["Signing secrets"]
+			v := signingVector{
+				line:      r.Line,
+				id:        cell("`webhook-id`"),
+				timestamp: cell("`webhook-timestamp`"),
+				body:      cell("Body"),
+				signature: cell("`webhook-signature`"),
+			}
+			for _, s := range strings.Split(secrets, ", ") {
+				v.secrets = append(v.secrets, strings.Trim(s, "`"))
+			}
+			unix, err := strconv.ParseInt(v.timestamp, 10, 64)
+			if err != nil {
+				t.Fatalf("%s line %d: timestamp: %v", id, r.Line, err)
+			}
+			v.at = time.Unix(unix, 0)
+			vectors = append(vectors, v)
+		}
+	}
+	return vectors
+}
+
+// TestVerifyAcceptsTheSpecsSignatures checks that every signature in the
+// vectors of R-42 and R-43 verifies with each of the secrets that made it.
+func TestVerifyAcceptsTheSpecsSignatures(t *testing.T) {
+	t.Parallel()
+	for _, req := range []string{"R-42", "R-43"} {
+		for _, v := range signingVectors(t, req) {
+			for i, secret := range v.secrets {
+				t.Run(req+"/line "+strconv.Itoa(v.line)+"/secret "+strconv.Itoa(i+1), func(t *testing.T) {
+					t.Parallel()
+					if err := endpointtest.Verify(secret, v.header(), []byte(v.body), v.at); err != nil {
+						t.Errorf("Verify: %v", err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestVerifyRejects changes one thing at a time in the first vector of R-42,
+// which each change makes break R-42.
+func TestVerifyRejects(t *testing.T) {
+	t.Parallel()
+	type input struct {
+		secret string
+		header http.Header
+		body   string
+		now    time.Time
+	}
+	v := signingVectors(t, "R-42")[0]
+	other := signingVectors(t, "R-42")[2].secrets[0]
+	tests := []struct {
+		name   string
+		change func(*input)
+		// want is the error to match, if any in particular.
+		want error
+	}{
+		{"another secret", func(in *input) { in.secret = other }, endpointtest.ErrNoMatchingSignature},
+		{"secret without whsec_", func(in *input) { in.secret = strings.TrimPrefix(in.secret, "whsec_") }, nil},
+		{"secret not base64", func(in *input) { in.secret = "whsec_!" }, nil},
+		{"secret with no key", func(in *input) { in.secret = "whsec_" }, nil},
+		{"body changed", func(in *input) { in.body += " " }, endpointtest.ErrNoMatchingSignature},
+		{"id changed", func(in *input) { in.header.Set("webhook-id", v.id+"x") }, endpointtest.ErrNoMatchingSignature},
+		{"no id", func(in *input) { in.header.Del("webhook-id") }, nil},
+		{"no signature", func(in *input) { in.header.Del("webhook-signature") }, endpointtest.ErrNoMatchingSignature},
+		{"another version", func(in *input) {
+			in.header.Set("webhook-signature", "v2,"+strings.TrimPrefix(v.signature, "v1,"))
+		}, endpointtest.ErrNoMatchingSignature},
+		{"trailing data", func(in *input) { in.header.Set("webhook-signature", v.signature+",x") }, endpointtest.ErrNoMatchingSignature},
+		{"no timestamp", func(in *input) { in.header.Del("webhook-timestamp") }, endpointtest.ErrTimestamp},
+		{"timestamp not in whole seconds", func(in *input) { in.header.Set("webhook-timestamp", v.timestamp+".0") }, endpointtest.ErrTimestamp},
+		{"timestamp with a plus sign", func(in *input) { in.header.Set("webhook-timestamp", "+"+v.timestamp) }, endpointtest.ErrTimestamp},
+		{"received over 5 minutes later", func(in *input) { in.now = v.at.Add(5*time.Minute + time.Second) }, endpointtest.ErrTimestamp},
+		{"received over 5 minutes earlier", func(in *input) { in.now = v.at.Add(-5*time.Minute - time.Second) }, endpointtest.ErrTimestamp},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := input{secret: v.secrets[0], header: v.header(), body: v.body, now: v.at}
+			tt.change(&in)
+			err := endpointtest.Verify(in.secret, in.header, []byte(in.body), in.now)
+			switch {
+			case err == nil:
+				t.Error("Verify = nil, want an error")
+			case tt.want != nil && !errors.Is(err, tt.want):
+				t.Errorf("Verify = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}

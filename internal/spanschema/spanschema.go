@@ -6,7 +6,11 @@
 package spanschema
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -14,7 +18,6 @@ import (
 	"uuid"
 
 	internalspec "github.com/madskrogh/herald/internal/spec"
-	"github.com/madskrogh/herald/spec"
 )
 
 // file is the span schema's file in the spec.
@@ -92,7 +95,11 @@ const outcomeKey = "herald.outcome"
 
 // load parses the schema file once.
 var load = sync.OnceValues(func() (Schema, error) {
-	tables, err := internalspec.FileTables(spec.Files, file)
+	dir, err := specDir()
+	if err != nil {
+		return Schema{}, fmt.Errorf("read the span schema: %w", err)
+	}
+	tables, err := internalspec.FileTables(os.DirFS(dir), file)
 	if err != nil {
 		return Schema{}, fmt.Errorf("read the span schema: %w", err)
 	}
@@ -103,7 +110,31 @@ var load = sync.OnceValues(func() (Schema, error) {
 	return s, nil
 })
 
-// Load returns the span schema in the spec.
+// specDir returns the spec's directory: spec/ beside the go.mod of the
+// module the process runs in. The schema is read from there at run time,
+// not through the spec package: that is Herald's code, which the scenario
+// run's binary doesn't hold.
+func specDir() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		_, err := os.Stat(filepath.Join(dir, "go.mod"))
+		switch {
+		case err == nil:
+			return filepath.Join(dir, "spec"), nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return "", err
+		case filepath.Dir(dir) == dir:
+			return "", errors.New("no go.mod above the working directory, to find spec/ beside")
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// Load returns the span schema in the spec, read from the module that holds
+// the working directory.
 func Load() (Schema, error) {
 	return load()
 }
