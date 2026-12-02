@@ -1,0 +1,20 @@
+# Light PRs skip the checks that need the stack
+
+This ADR supersedes one bullet of [ADR 0008](0008-testing-design.md)'s "Consequences". The rest of 0008 stands.
+
+- "Every PR is to run the end-to-end tests, the comparison and the invariants, which adds the full stack and two scenario runs (the candidate, and `main` for timing) to its CI time. The telemetry statistics, the `main` run and running all of it on every PR came with #81 (`docs/testing.md`)."
+
+Instead, every PR that isn't light, and `main` after each merge, runs the end-to-end tests, the comparison and the invariants. A PR is light when nothing it changes can change what the image builds, the end-to-end tests or the scenario find: it changes only agent setup or prose. `scripts/checks-apart.sh --scope <base>` decides which PRs are light, and anything it doesn't know to be light is not.
+
+These checks need the images built, the full stack and, for timing, two scenario runs, which is minutes of CI time. On a light PR they can find nothing the PR did, and many PRs are light: 14 of the last 40 merged when this was decided ([#226](https://github.com/madskrogh/herald/issues/226)).
+
+## Considered Options
+
+- **Every PR runs them** (ADR 0008 as written): rejected. A light PR would wait for results it can't affect.
+
+## Consequences
+
+- Kind, in [ADR 0007](0007-code-regenerated-from-the-spec.md)'s terms: architecture, as 0008 is.
+- A path wrongly counted as light lets a PR merge without the checks that run Herald. The run on `main` after the merge is then the first to see what it broke.
+- A path new to the repository counts as not light until it is added, so a missing entry costs time, never a check.
+- Where [ADR 0006](0006-clickhouse-telemetry-store.md) speaks of "checks that run on every PR", this ADR says which PRs run them. Its choice of telemetry store stands.
