@@ -18,9 +18,7 @@ import (
 	"uuid"
 )
 
-// readClient makes the checks' requests. It shares http.DefaultTransport
-// with the Stack's client, so CloseIdleConnections closes its connections
-// too.
+// readClient makes the checks' requests.
 var readClient = &http.Client{Timeout: 30 * time.Second}
 
 // StatusError is the error for a response with any status but 200 OK.

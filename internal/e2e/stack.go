@@ -202,6 +202,7 @@ func poll(ctx context.Context, check func() (done bool, err error)) error {
 // Stack keeps open between calls, so that herald-api stops serving them.
 func (s *Stack) CloseIdleConnections() {
 	s.client.CloseIdleConnections()
+	readClient.CloseIdleConnections()
 }
 
 // Tenant calls the Tenant API with one Tenant's API key.

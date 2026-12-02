@@ -34,7 +34,7 @@ var (
 
 // Verify checks that an Attempt received at now, with header h and the given
 // body, is signed with secret as R-42 says: webhook-signature holds, among
-// its space-separated signatures (R-43), "v1," and the base64 HMAC-SHA256 of
+// its signatures, separated by single spaces (R-43), "v1," and the base64 HMAC-SHA256 of
 // "<webhook-id>.<webhook-timestamp>.<body>", keyed with the base64-decoded
 // part of secret after "whsec_".
 func Verify(secret string, h http.Header, body []byte, now time.Time) error {
@@ -64,7 +64,12 @@ func Verify(secret string, h http.Header, body []byte, now time.Time) error {
 	mac := hmac.New(sha256.New, key)
 	fmt.Fprintf(mac, "%s.%s.%s", id, timestamp, body)
 	want := "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
-	if !slices.Contains(strings.Split(h.Get("webhook-signature"), " "), want) {
+	signatures := strings.Split(h.Get("webhook-signature"), " ")
+	// An empty one is a space too many (R-43).
+	if len(signatures) > 1 && slices.Contains(signatures, "") {
+		return errors.New("webhook-signature isn't separated by single spaces")
+	}
+	if !slices.Contains(signatures, want) {
 		return ErrNoMatchingSignature
 	}
 	return nil

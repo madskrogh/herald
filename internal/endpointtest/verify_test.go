@@ -136,6 +136,9 @@ func TestVerifyRejects(t *testing.T) {
 			in.header.Set("webhook-signature", "v2,"+strings.TrimPrefix(v.signature, "v1,"))
 		}, endpointtest.ErrNoMatchingSignature},
 		{"trailing data", func(in *input) { in.header.Set("webhook-signature", v.signature+",x") }, endpointtest.ErrNoMatchingSignature},
+		// R-43: the signatures are separated by single spaces.
+		{"two spaces between signatures", func(in *input) { in.header.Set("webhook-signature", "v1,x  "+v.signature) }, nil},
+		{"trailing space", func(in *input) { in.header.Set("webhook-signature", v.signature+" ") }, nil},
 		{"no timestamp", func(in *input) { in.header.Del("webhook-timestamp") }, endpointtest.ErrTimestamp},
 		{"timestamp not in whole seconds", func(in *input) { in.header.Set("webhook-timestamp", v.timestamp+".0") }, endpointtest.ErrTimestamp},
 		{"timestamp with a plus sign", func(in *input) { in.header.Set("webhook-timestamp", "+"+v.timestamp) }, endpointtest.ErrTimestamp},
@@ -166,8 +169,8 @@ func TestVerifyRejects(t *testing.T) {
 
 // FuzzVerify checks that Verify accepts an Attempt only when its webhook-id,
 // webhook-timestamp and body are exactly those of R-42's first vector and
-// one of the space-separated signatures is exactly the vector's, and that no
-// input makes it panic.
+// one of the signatures, separated by single spaces, is exactly the vector's,
+// and that no input makes it panic.
 func FuzzVerify(f *testing.F) {
 	const (
 		secret    = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
@@ -177,6 +180,7 @@ func FuzzVerify(f *testing.F) {
 		signature = "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
 	)
 	f.Add(id, timestamp, signature, body)
+	f.Add(id, timestamp, "v1,x "+signature, body)
 	f.Add(id, timestamp, "v1,x  "+signature, body)
 	f.Add(id+".1614265330", timestamp, signature, body)
 	f.Add("", "+1", ",,,", "")
@@ -185,7 +189,8 @@ func FuzzVerify(f *testing.F) {
 		err := endpointtest.Verify(secret, h, []byte(gotBody), time.Unix(1614265330, 0))
 
 		valid := gotID == id && gotTimestamp == timestamp && gotBody == body &&
-			slices.Contains(strings.Split(gotSignature, " "), signature)
+			slices.Contains(strings.Split(gotSignature, " "), signature) &&
+			!slices.Contains(strings.Split(gotSignature, " "), "")
 		if valid != (err == nil) {
 			t.Errorf("Verify(%q, %q, %q, %q) = %v, want valid %t", gotID, gotTimestamp, gotSignature, gotBody, err, valid)
 		}
