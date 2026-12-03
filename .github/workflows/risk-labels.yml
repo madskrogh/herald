@@ -1,0 +1,120 @@
+name: Risk labels
+
+# Labels a PR by what its changed paths put at risk, to point the reviewer's
+# attention. It judges nothing, so it is apart from CI: a failure here fails no
+# check that CI runs, and a missing label doesn't mean no risk. The four labels
+# are this workflow's: one added by hand is removed on the next push if no path
+# matches it.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: risk-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  risk-labels:
+    # A fork's token can't write labels.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To create a label that doesn't exist yet.
+      issues: write
+      pull-requests: write
+    steps:
+      # Two commits, so HEAD^1 is there: the main the PR's merge commit was
+      # made from, so the merge commit's change is the PR's.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - id: risks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          # A file moved counts at its old path and its new.
+          paths=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)
+
+          # Each holds the files that put it at risk, as a list.
+          migration='' wire='' state='' signing=''
+          while IFS= read -r path; do
+            # Tests change nothing that runs.
+            case $path in *_test.go) continue ;; esac
+            item="- \`$path\`"$'\n'
+
+            # In a case pattern, * matches / too.
+            case $path in
+              internal/*/migrations/*.sql) migration+="$item" ;;
+            esac
+            # What crosses a process boundary: the Tenant API, what the
+            # services send each other, and what Endpoints receive.
+            case $path in
+              api/*.proto | proto/*.proto | docs/openapi/* | \
+                internal/tenantapi/* | internal/handoff/* | \
+                internal/deliveryread/* | internal/deliveryreplay/* | \
+                internal/outbox/relay.go | internal/delivery/intake.go | \
+                internal/delivery/read.go | internal/delivery/replay.go | \
+                internal/delivery/workers.go) wire+="$item" ;;
+            esac
+            # The code that sets where a Message, Delivery or lease stands,
+            # or decides which value that gets.
+            case $path in
+              internal/delivery/claim.go | internal/delivery/delivery.go | \
+                internal/delivery/intake.go | internal/delivery/record.go | \
+                internal/delivery/replay.go | internal/delivery/workers.go | \
+                internal/delivery/queries.sql | internal/delivery/deliverydb/batch.go | \
+                internal/ingest/message.go | internal/ingest/outbox.go | \
+                internal/ingest/queries.sql | internal/outbox/* | internal/retry/*) state+="$item" ;;
+            esac
+            # Where signing secrets are made, encrypted, chosen and signed
+            # with, not every file that carries them. workers.go builds the
+            # signed request.
+            case $path in
+              internal/signing/* | internal/keyring/* | \
+                internal/tenantapi/endpoint.go | internal/tenantapi/delivery.go | \
+                internal/ingest/endpoint.go | internal/ingest/replay.go | \
+                internal/ingest/queries.sql | internal/delivery/queries.sql | \
+                internal/delivery/workers.go) signing+="$item" ;;
+            esac
+          done <<<"$paths"
+
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --paginate --jq '.[].name')
+
+          # Adds each label that applies, and removes one that no longer does.
+          # The job's summary names the files behind each one.
+          summary=${GITHUB_STEP_SUMMARY:-/dev/stdout} any=''
+          for risk in migration wire state signing; do
+            name=risk:$risk files=${!risk}
+            # Shown on hovering over the label. At most 100 characters.
+            case $risk in
+              migration) description='Touches database migrations' ;;
+              wire) description='Touches the Tenant API, service messages or webhooks' ;;
+              state) description='Touches how Messages, Deliveries or leases change state' ;;
+              signing) description='Touches signing or signing secrets' ;;
+            esac
+            description+='. Look here; not a verdict'
+            has=''
+            if grep -qxF "$name" <<<"$labels"; then has=1; fi
+            if [[ $files ]]; then
+              any=1
+              printf '**%s**\n\n%s\n' "$name" "$files" >>"$summary"
+              # Also when the PR has the label, so its description is current.
+              gh label create "$name" --repo "$GITHUB_REPOSITORY" --color d93f0b \
+                --description "$description" --force
+              if [[ ! $has ]]; then
+                gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=$name" --silent
+              fi
+            elif [[ $has ]]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$name" --silent
+            fi
+          done
+          if [[ ! $any ]]; then
+            echo "No risk label: no changed path is listed. That doesn't mean no risk." >>"$summary"
+          fi

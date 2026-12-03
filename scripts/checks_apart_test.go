@@ -7,9 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 // TestChecksApart runs checks-apart.sh on a branch whose commits change
@@ -785,6 +788,130 @@ func ciStep(t *testing.T, id string) string {
 			break
 		}
 		script.WriteString(code)
+	}
+	return script.String()
+}
+
+// TestRiskLabelsStep runs the shell of risk-labels.yml's step on a change to
+// one file, with a gh that notes the labels it is asked to add and each label's
+// description, and checks the job's summary names the file under each label.
+func TestRiskLabelsStep(t *testing.T) {
+	t.Parallel()
+	step := riskLabelsStep(t)
+	tests := []struct {
+		change string
+		want   string // the labels added, in order
+	}{
+		{change: "internal/delivery/migrations/00009_x.sql", want: "risk:migration\n"},
+		// It builds the webhook an Endpoint receives, signs it, and records
+		// where the Delivery stands.
+		{change: "internal/delivery/workers.go", want: "risk:wire\nrisk:state\nrisk:signing\n"},
+		{change: "internal/ingest/queries.sql", want: "risk:state\nrisk:signing\n"},
+		{change: "internal/retry/schedule_test.go", want: ""},
+		{change: "README.md", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.change, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			git(t, dir, "init", "-q", "-b", "main")
+			write(t, dir, "go.mod")
+			commit(t, dir, "base")
+			write(t, dir, tt.change)
+			commit(t, dir, "change")
+
+			bin := t.TempDir()
+			added := filepath.Join(bin, "added")
+			described := filepath.Join(bin, "described")
+			summary := filepath.Join(bin, "summary")
+			gh := "#!/usr/bin/env bash\n" +
+				"if [[ $1 == label ]]; then\n" +
+				"  name=$3\n" +
+				"  while (($#)); do [[ $1 == --description && -n ${2-} ]] && echo \"$name\" >>\"$DESCRIBED\"; shift; done\n" +
+				"fi\n" +
+				"for a; do case $a in 'labels[]='*) echo \"${a#*=}\" >>\"$ADDED\" ;; esac; done\n"
+			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", "-e", "-c", step)
+			cmd.Dir = dir
+			cmd.Env = append(gitEnv(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"ADDED="+added, "DESCRIBED="+described, "GITHUB_STEP_SUMMARY="+summary,
+				"PR=1", "GITHUB_REPOSITORY=o/r")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("the step: %v\n%s", err, out)
+			}
+			read := func(path string) string {
+				b, err := os.ReadFile(path)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+				return string(b)
+			}
+			if diff := cmp.Diff(tt.want, read(added)); diff != "" {
+				t.Errorf("labels added (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.want, read(described)); diff != "" {
+				t.Errorf("labels given a description (-want +got):\n%s", diff)
+			}
+			wantSummary := ""
+			for _, label := range strings.Fields(tt.want) {
+				wantSummary += "**" + label + "**\n\n- `" + tt.change + "`\n\n"
+			}
+			if tt.want == "" {
+				wantSummary = "No risk label: no changed path is listed. That doesn't mean no risk.\n"
+			}
+			if diff := cmp.Diff(wantSummary, read(summary)); diff != "" {
+				t.Errorf("job summary (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestRiskLabelsPathsExist fails when a path or pattern of risk-labels.yml
+// matches no file, as after a rename, which would drop its label silently. A
+// new file it should list isn't caught.
+func TestRiskLabelsPathsExist(t *testing.T) {
+	t.Parallel()
+	cmd := exec.CommandContext(t.Context(), "git", "ls-files")
+	cmd.Dir = ".."
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var patterns []string
+	for line := range strings.Lines(riskLabelsStep(t)) {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			patterns = append(patterns, regexp.MustCompile(`\b(?:api|docs|internal|proto)/[^\s|)]+`).FindAllString(line, -1)...)
+		}
+	}
+	if len(patterns) == 0 {
+		t.Fatal("found no paths in the step")
+	}
+	for _, pattern := range patterns {
+		// As in a case pattern, * matches / too.
+		re := regexp.MustCompile("(?m)^" + strings.ReplaceAll(regexp.QuoteMeta(pattern), `\*`, ".*") + "$")
+		if !re.Match(out) {
+			t.Errorf("%s matches no file", pattern)
+		}
+	}
+}
+
+// riskLabelsStep returns the shell of risk-labels.yml's step, its last block,
+// without the indentation.
+func riskLabelsStep(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../.github/workflows/risk-labels.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, ok := strings.Cut(string(b), "        run: |\n")
+	if !ok {
+		t.Fatal("risk-labels.yml has no run block")
+	}
+	var script strings.Builder
+	for line := range strings.Lines(block) {
+		script.WriteString(strings.TrimPrefix(line, "          "))
 	}
 	return script.String()
 }

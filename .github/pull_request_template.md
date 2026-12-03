@@ -1,77 +1,65 @@
-<!-- 1–2 sentences: what changes, for whom, why it matters. -->
-
-<!-- Plain explanation: at most 5 sentences, no lists, for someone new to the codebase. -->
-
 <!--
-State diagram, only when the diff changes how a Message, Delivery or lease moves between states
-(write-pr, "State diagram", says how to tell). Not collapsed. A line saying it was drawn by hand from
-the code, a Mermaid stateDiagram-v2 of it after the change (states and steps as the operator sees
-them, conditions in brackets), then one sentence naming the transition this PR added, removed or
-rerouted. Otherwise delete it.
+Written for a tired developer: short lines, lists allowed, plain words (write-pr).
+Summary, always. One plain sentence, then bullets on what changes, for whom and why.
 -->
+
+_One plain sentence._
+
+- **_What changes_:** _for whom, and why_
+
+**If it breaks in prod, you'll see:**
+
+- _span, outcome or query, and what it means_
 
 Closes #
 
 <!-- A PR that goes ahead of another on the same issue says "For #" instead, so the issue stays open. -->
 
-<!-- If decisions were recorded on the issue, replace this comment with a line saying so; don't repeat them. Otherwise delete it. -->
+<!-- If decisions were recorded on the issue, add a line after "Closes" saying so; don't repeat them. -->
 
 ## Requirements
 
 <!--
-Never left out. Each requirement ID this PR adds, changes or withdraws, and what changed. Then each
-decision surfaced from existing code: the value or behaviour, where it was, the requirement that now
-states it. "None" if the PR touches no requirement.
+Never left out. One row for each requirement this PR adds, changes, withdraws or surfaces from existing
+code, and for each re-recorded baseline, with the requirement that explains it. With no rows, replace
+the table with "None".
 -->
 
-- _ID_: _added, changed or withdrawn, and what_
-- Surfaced: _value or behaviour_ from `_file_`, now _ID_
+| ID | What changed |
+|---|---|
+| R-_n_ _(new, withdrawn or surfaced)_ | _what_ |
+| `_baseline file_` | _what moved_, explained by R-_n_ |
+
+<!--
+Visual: only for a state change, a cross-service flow, or a change to what Endpoints or Tenants
+receive (write-pr, "Visual"). Otherwise delete it. Under a heading that says what it shows: a
+statechart, a sequence diagram or a before/after example, then one line on what's new. Above a diagram,
+say it was drawn by hand from the code and not checked by a tool.
+-->
+
+## _What the visual shows_
+
+**New:** _what's new_
 
 ## Read closely
 
-<!-- Files where a mistake is costly, and what makes it costly. Don't explain the code. -->
+<!-- Only when something is costly to get wrong; otherwise delete the section. -->
 
-- `_file or function_`: _what makes a mistake there costly_
+**`_file or function_`**
 
-## Surprises
+- *If it's wrong:* _what happens_
+- *Why:* _what makes it so_
 
-<!-- Where reality didn't match the issue or plan, and what was done about it. -->
-
--
-
-## Not covered
-
-<!-- Scope deliberately left out. -->
-
--
-
-<details><summary>Verification: N not verified</summary>
+## Gaps and assumptions
 
 <!--
-Never left out. Verified: what was run, and the result. Not verified: what wasn't checked, and why;
-"nothing" if everything was checked. N in the summary counts the Not verified items; 0 for "nothing".
+Never left out. Only what the CI run on HEAD can't show (write-pr, "Gaps and assumptions"). If CI
+covers everything, replace the table with "None".
 -->
 
-**Verified**
-
-- _What was run (`make ci` on the pushed commit, integration tests by seam, a Message sent to the running stack): the result_
-- `make scenario-timing` against `origin/main`: _behaviour comparison ("no differences", or each difference with the baseline update that accepts it and the requirement that explains it), invariants, timing; a profile diff only when latency or lag differed or the PR claims a performance effect. A light PR says instead that the scenario didn't run, and why_
-
-**Not verified**
-
-- _What wasn't checked, and why_
-
-</details>
-
-<details><summary>How it works</summary>
-
-</details>
-
-<details><summary>Assumptions and evidence</summary>
-
-<!-- Each load-bearing claim marked checked (with a pointer) or inferred. Assumptions you know you made. -->
-
-</details>
+| What | Status | Why |
+|---|---|---|
+| _what_ | ⚠️ Not tested, or Assumed | _reason_ |
 
 <details>
 <summary>Review notes: K reviews, N findings, F fixed, R rejected, D disputed</summary>

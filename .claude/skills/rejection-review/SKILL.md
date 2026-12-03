@@ -15,7 +15,7 @@ Gather every finding rejected (or deferred) after the standards review and the b
 - which review raised it;
 - the author's reason for rejecting it, in one or two sentences.
 
-If there are none, stop: write "no rejections" under Review notes.
+If there are none, stop: its row in the Review notes' reviews table reads "none: no rejections".
 
 ### 2. Spawn one sub-agent with a fresh context
 

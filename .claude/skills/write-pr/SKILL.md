@@ -7,25 +7,25 @@ description: Write or update a pull request description so the human reviewer is
 
 The reviewer works like a coach. They hold the context (the business, the users, the risks, the history) and they ask the questions. You hold the technical knowledge. They cannot read everything you wrote, so the PR description decides where their attention goes.
 
-**Easy to read, so the effort goes into thinking.** The reader's attention is the scarce resource. Plain words, short sentences, nothing to decode. Every sentence should either inform a judgement or point to where one is needed. Curiosity comes from clarity and from leaving room for questions, never from making the reader work.
+**Write for a tired developer, so the effort goes into thinking.** The reader's attention is the scarce resource. Short lines, lists allowed, plain words, nothing to decode. Every sentence should either inform a judgement or point to where one is needed. Curiosity comes from clarity and from leaving room for questions, never from making the reader work.
 
 ## Principles
 
 1. **Questions about the work come from the human.** Point to where to look, never to what to ask. Do not write questions for the reviewer.
-2. **Human terms first.** Goals, users, consequences, in the words of `GLOSSARY.md`. Identifiers, file names, library names and mechanics go in collapsed details.
+2. **Human terms first.** Goals, users, consequences, in the words of `GLOSSARY.md`. File names, library names and mechanics stay out of the Summary: they belong in Read closely and the visual. The spans, outcomes and queries that show a failure are the exception.
 3. **No reassurance without a pointer.** Never write robust, thorough, safe, comprehensive or fully tested unless evidence the reader can open sits next to it.
-4. **Don't argue in the description.** Describe what was done. The case for it goes in the details.
-5. **Scale to the stakes.** A trivial change gets one or two plain sentences, Verification and the Review notes. Use the full shape only when something is costly to get wrong.
+4. **Don't argue in the description.** Describe what was done. A reason is one short line, where a section asks for it.
+5. **Scale to the stakes.** A trivial change gets a short Summary and only the sections that are always there. The visual and Read closely are for changes that need them.
 
 ## Before writing, gather
 
 - The issue: goal, why it matters, stakes and risk appetite, non-goals, and the decisions recorded in its comments.
 - The requirement IDs the diff adds, changes or withdraws in the spec, and each decision it surfaced from existing code: a value or behaviour that was only in the code and is now a requirement.
-- Whether the diff meets the "When" of "State diagram", and if so, the transitions after the change, read from the code.
-- Surprises recorded during implementation: anywhere reality didn't match the issue or plan.
+- Whether the diff meets the "When" of "Visual", and if so, the states, flow or example after the change, read from the code.
+- Surprises recorded during implementation (anywhere reality didn't match the issue or plan) and scope deliberately left out. These go in comments on the issue, not in the description ("Surprises and scope left out").
+- What someone watching production would see if the change broke: spans, outcomes, queries.
 - Review findings and their outcomes, with the reason given for each and the rejection review's verdict.
-- Evidence for load-bearing claims: tests, file and line, logs, queries.
-- What you ran to verify the change, with results, and what you didn't check.
+- What you ran to verify the change, what the CI run on `HEAD` can't show, and what you assumed.
 - The `report.md` of the `make scenario-timing` run against `origin/main` before the PR opened (`CLAUDE.md`, Workflow step 6), unless the PR is light, and each baseline the diff re-records.
 - Each review that ran: its model, its effort if it takes one, and the setup commit it ran on.
 - Whether this fixes a defect found after the pre-PR reviews: the PR that shipped it, and its trace (`CLAUDE.md`, "What the history records"). A defect that reached `main` (labelled `bug`, or with a `Regression from #<n>` trace) also needs the traffic-file case that shows it.
@@ -33,54 +33,61 @@ The reviewer works like a coach. They hold the context (the business, the users,
 
 ## Shape
 
-Fill in `.github/pull_request_template.md`. `gh pr create --body` doesn't apply it, so write the filled-in template to a file and pass it with `--body-file`. Link the issue, and if decisions were recorded there, say so; don't repeat them. A PR that goes ahead of another on the same issue links it with `For #<n>` in place of `Closes` (`CLAUDE.md`, "Workflow"). Delete the template's comments and any section that would be empty. Never pad. Requirements, Verification, the Review notes and the Trace always stay: Requirements is the evidence for the spec; Verification, the Review notes and the Trace are the evidence for later changes to the agent setup.
+Fill in `.github/pull_request_template.md`. `gh pr create --body` doesn't apply it, so write the filled-in template to a file and pass it with `--body-file`. Delete the template's comments and placeholders. Never pad.
+
+| # | Section | Shown | When |
+|---|---|---|---|
+| 1 | Summary | Open | Always |
+| 2 | Requirements | Open, table | Always ("None" if none) |
+| 3 | Visual | Open | Only for a state change, a cross-service flow, or a change to what Endpoints or Tenants receive |
+| 4 | Read closely | Open | When something is costly to get wrong |
+| 5 | Gaps and assumptions | Open, table | Always ("None" if CI covers everything) |
+| 6 | Review notes, Trace | Collapsed | Always |
+
+Requirements is the evidence for the spec. Gaps and assumptions, the Review notes and the Trace are the evidence for later changes to the agent setup.
+
+## Summary
+
+The opening, with no heading.
+
+- **One plain sentence**, then bullets on what changes, for whom and why. Someone new to the codebase can follow it. If you can't explain it plainly, that is a finding: say so in a comment on the issue.
+- **"If it breaks in prod, you'll see":** a list of the spans, outcomes and queries that would show it. A change to nothing that runs in production says that in its one line.
+- **`Closes #<n>`**, or `For #<n>` on a PR that goes ahead of another on the same issue (`CLAUDE.md`, "Workflow"). If decisions were recorded on the issue, say so; don't repeat them.
 
 ## Requirements
 
-Never left out. One line per requirement ID the PR adds, changes or withdraws, saying which and what changed. Then one line per decision surfaced from existing code: the value or behaviour, where it was in the code, and the requirement that now states it. A PR that touches no requirement says "None", so an unstated decision shows as a gap in review and in the regeneration audit (`docs/ai-workflow.md`).
+Never left out. A table with one row for each:
 
-## Verification
+- requirement ID the PR adds, changes or withdraws, and what changed;
+- decision surfaced from existing code: the value or behaviour, under the requirement that now states it, marked "surfaced";
+- baseline the diff re-records, with the requirement that explains it.
 
-A collapsed section with two lists, never left out:
+With no rows, write "None", so an unstated decision shows as a gap in review and in the regeneration audit (`docs/ai-workflow.md`).
 
-- **Verified**: what was run, and the result. `make ci` on the pushed commit, integration tests by seam, a Message sent to the running stack and its Delivery observed. Name what was run, not how confident you are.
-- **Not verified**: what wasn't checked, and why. No end-to-end run, retry timing checked only with a fake clock. If everything was checked, write "nothing".
+**Baselines.** Every baseline change in the diff that isn't new traffic (Herald behaving differently for the same traffic file) is explained by a requirement ID the PR adds or changes, or, for a defect fix, the requirement the fixed build now meets. A difference that no requirement explains is a gap in the spec: the baselines record what Herald does, the spec says what it must do. State it as a requirement in the same PR; prose alone doesn't explain it. A row for new traffic alone says so.
 
-The summary line counts the Not verified items, `Verification: 2 not verified`, so a gap shows while the section is collapsed. Write 0 for "nothing".
+**Traffic-file case.** A PR that fixes a defect that reached `main` adds the case that shows it to the traffic file (`docs/testing.md`, "Where a new check belongs"), with the baselines re-recorded from it ("How they are tied"). The case is the defect's Closed by in the Trace. If only a new scenario invariant can show the defect, that is a check change: it lands first, in its own PR (`CLAUDE.md`, "Checks change on their own"), and this PR's Closed by names it. A defect the scenario can't reach at all (in `herald-admin`, a migration, a script) names the test that shows it instead as the Closed by, and says there why the scenario can't.
 
-**The scenario run** of a full PR is under Verified, taken from its `report.md` (`docs/testing.md`, "The scenario report"):
+## Visual
 
-- **Behaviour comparison:** "no differences", or each difference with the baseline update that accepts it. Every baseline change in the diff that isn't new traffic (Herald behaving differently for the same traffic file) is explained by a requirement ID the PR adds or changes, or, for a defect fix, the requirement the fixed build now meets. A difference that no requirement explains is a gap in the spec: the baselines record what Herald does, the spec says what it must do. State it as a requirement in the same PR; prose alone doesn't explain it.
-- **Scenario invariants:** held, or each one broken.
-- **Timing comparison:** within the margins, or each statistic that moved.
-- **Profile diff:** only when the comparison found a difference in latency or lag, or the PR claims a performance effect. Then the relevant part of the run's profile diff (`OUT/profiles/diff.txt`), or of `make profile`'s. Otherwise leave it out.
-- **Traffic-file case:** a PR that fixes a defect that reached `main` adds the case that shows it to the traffic file (`docs/testing.md`, "Where a new check belongs"), with the baselines re-recorded from it ("How they are tied"), and names the case here. The case is the defect's Closed by in the Trace. If only a new scenario invariant can show the defect, that is a check change: it lands first, in its own PR (`CLAUDE.md`, "Checks change on their own"), and this PR names it. A defect the scenario can't reach at all (in `herald-admin`, a migration, a script) names the test that shows it instead, and says why the scenario can't.
+A change to how something moves, between states or between services, is hard to review from the diff: the reviewer has to rebuild it from code spread over several functions.
 
-A light PR (`scripts/checks-apart.sh --scope origin/main` prints `light`) has no scenario run and no report. In its place, Verified says the scenario didn't run because the change is only agent setup or prose, and it isn't counted as Not verified. A later push that makes the PR full takes its scenario result from CI's report.
-
-On a full PR, if the run didn't happen, or stopped before it finished, it goes under Not verified with the reason.
-
-## The opening and plain explanation
-
-- Come first, before the mechanics and the evidence.
-- Five sentences at most. Vagueness shows in five; it hides in twenty.
-- If you can't explain it plainly, that is a finding: say so in Surprises.
-
-## State diagram
-
-A change to how something moves between states is hard to review from the diff: the reviewer has to rebuild the transitions from code spread over several functions. A diagram gives them that view.
-
-- **When:** the diff changes code that sets one of the columns that record where a Message, Delivery or lease stands (`state`, `handed_off_at`, `parked_at`, `lease_id`, `next_attempt_at`), or code that decides which value they get. That is how a transition is added, removed or rerouted, or comes to be triggered by something else, and it can be checked against the diff. Otherwise leave the diagram out.
-- **Where:** right after the plain explanation, before Closes, never in a collapsed section. It frames the rest of the description and the diff.
-- **What:** a Mermaid `stateDiagram-v2` of that thing after the change. One diagram for each of them whose transitions changed.
-  - Name states and steps as the operator sees them, in the words of `GLOSSARY.md` where it has them, not as columns or functions. Put the condition in brackets: `InBatch --> InBatch: its part is rejected [split in half]`.
-  - Say above it that it was drawn by hand from the code, not produced or checked by a model checker.
-  - Below it, one sentence names the transition the PR added, removed or rerouted, and what it caused or now allows.
+- **When:** only for one of these. Otherwise leave it out.
+  - A state change: the diff changes code that sets one of the columns that record where a Message, Delivery or lease stands (`state`, `handed_off_at`, `parked_at`, `lease_id`, `next_attempt_at`), or code that decides which value they get. That is how a transition is added, removed or rerouted, or comes to be triggered by something else, and it can be checked against the diff.
+  - A cross-service flow that changes.
+  - A change to what Endpoints or Tenants receive.
+- **What:** a Mermaid `stateDiagram-v2` of the thing after the change (one for each whose transitions changed), a Mermaid sequence diagram of the flow, or a before/after example of what is received.
+  - Name states and steps as the operator sees them, in the words of `GLOSSARY.md` where it has them, not as columns or functions. Put a condition in brackets: `InBatch --> InBatch: its part is rejected [split in half]`.
+  - Above a diagram, say it was drawn by hand from the code and not checked by a tool.
+  - Below it, one line on what's new.
+- **Where:** after Requirements, never in a collapsed section, under a heading that says what it shows.
 
 The model is #185's ([comment](https://github.com/madskrogh/herald/pull/185#issuecomment-7280310783)), here with its states renamed to the words of `GLOSSARY.md`:
 
 ````markdown
-How one Message moves through a Handoff after this PR (R-59, R-60). Drawn by hand from the code, not produced or checked by a model checker.
+## How a Message moves through a Handoff after this PR
+
+R-59, R-60. Drawn by hand from the code. Not checked by a tool.
 
 ```mermaid
 stateDiagram-v2
@@ -100,18 +107,31 @@ stateDiagram-v2
     Parked --> Waiting: an operator clears it
 ```
 
-Before this PR, "In a Batch of its own" could also go to "Parked" when the Message failed alone for any reason, as long as another Message of the Batch had been stored. That path is how an outage partway through the search parked a good Message (#66, third case).
+**New:** "In a Batch of its own" no longer goes to "Parked" when the Message failed alone for any reason while another of its Batch was stored, which is how an outage parked a good Message (#66, third case).
 ````
 
 ## Read closely
 
-Each item is a location plus what makes a mistake there costly: it can't be changed after merge, it runs on every request, one outcome has two possible causes. Do not explain the code. The reviewer reads it and judges.
+For each file or function where a mistake is costly (it can't be changed after merge, it runs on every request, one outcome has two possible causes):
 
-## Evidence and assumptions
+- *If it's wrong:* what happens.
+- *Why:* what makes it so, including the mechanism the reader needs to judge it.
 
-- Mark every load-bearing claim **checked** (with a pointer) or **inferred**. A pointer beats a label. "Inferred" is a fine answer.
-- List assumptions you know you made. No generic filler ("assumes the database is available").
-- The list is never complete. Don't present it as if it were.
+Don't walk through the rest of the code. With nothing costly to get wrong, leave the section out.
+
+## Gaps and assumptions
+
+Never left out. A table of **only what the CI run on `HEAD` can't show**: What, Status (⚠️ Not tested, or Assumed), and Why. If CI covers everything, write "None".
+
+- What CI's run shows isn't listed, neither as verified nor as a gap. That includes `make ci`, the end-to-end tests and the scenario.
+- A local run that was skipped isn't a gap, and nor are the jobs a light PR skips. A run that started and stopped before it finished isn't skipped: it gets a row, with why it stopped.
+- **Assumed:** a load-bearing claim you didn't check, and any assumption you know you made. No generic filler ("assumes the database is available"). The list is never complete; don't present it as if it were.
+- **The local scenario run** (`CLAUDE.md`, Workflow step 6) adds to this only when something moved in its `report.md`: a behaviour difference, a broken invariant or a statistic beyond its margin (`docs/testing.md`, "The scenario report"). A baseline re-recorded for a difference is in Requirements, not here. For anything else that moved, the row says what moved and what is still unexplained. It stays even though CI runs the scenario too: CI's run may not move the same way, so it can't show what the local run saw.
+- **A performance claim** the CI run can't show is a row, with the relevant part of the run's profile diff (`OUT/profiles/diff.txt`), or of `make profile`'s, in a collapsed block under the table.
+
+## Surprises and scope left out
+
+Neither has a section. Post each as an `Agent:` comment on the issue: where reality didn't match the issue or plan and what was done about it, and scope deliberately left out. A surprise that invalidates the issue's premise isn't just a comment: ask the human (`CLAUDE.md`, "Asking the human").
 
 ## Review notes
 
@@ -144,20 +164,19 @@ Write "None" under a heading with nothing to list. The summary counts both, `Tra
 
 ## Before publishing, check
 
-- Could someone new to the codebase understand the opening?
-- If the diff meets the "When" of "State diagram", is there a diagram right after the plain explanation, outside any collapsed section, with the line saying it was drawn by hand from the code and the sentence naming the transition that changed?
-- Does the description link the issue and, if decisions were recorded there, say so without repeating them?
-- Does Requirements list every requirement ID the diff adds, changes or withdraws, and every decision surfaced from code, or say "None"?
+- Could someone new to the codebase understand the Summary, and would a tired developer read it through?
+- Does the Summary say what you'd see in production if it broke, link the issue and, if decisions were recorded there, say so without repeating them?
+- Does Requirements list every requirement ID the diff adds, changes or withdraws, every decision surfaced from code and every re-recorded baseline, or say "None"?
+- Is every baseline change in the diff that isn't new traffic explained by a requirement ID the PR adds or changes, or, for a defect fix, the one the fixed build now meets?
+- If the diff meets the "When" of "Visual", is there one outside any collapsed section, with one line on what's new and, for a diagram, the line saying it was drawn by hand?
+- Does each item in Read closely say what happens if it's wrong, and why?
+- Does Gaps and assumptions hold only what the CI run on `HEAD` can't show, or say "None"?
+- Are surprises and scope left out in comments on the issue?
 - Is every rejection that rests on intent either settled by a decision recorded on the issue or marked "settled by reading the issue"?
 - Does every reassuring word have a pointer?
-- Does Verification say what wasn't checked, or "nothing"?
-- Does the Verification summary count match the Not verified list?
-- Does Verification give the scenario run's comparison, invariants and timing results, and a profile diff exactly when latency or lag differed or the PR claims a performance effect? Or, for a light PR, say that the scenario didn't run and why?
-- Is every baseline change in the diff that isn't new traffic explained by a requirement ID the PR adds or changes, or, for a defect fix, the one the fixed build now meets?
-- If the PR fixes a defect that reached `main`, does it add the traffic-file case that shows it (or name the test, when the scenario can't reach it), and name it in Verification and as the Trace's Closed by?
+- If the PR fixes a defect that reached `main`, does it add the traffic-file case that shows it (or name the test, when the scenario can't reach it), and name it as the Trace's Closed by?
 - Does every review that ran have a row, including those with no findings?
 - Does the Trace list every defect the PR fixes with all four fields, and every "Raised by the human" comment on the issue?
-- Is anything in the main text that belongs in details?
 
 ## After the PR opens
 
@@ -165,4 +184,4 @@ Write "None" under a heading with nothing to list. The summary counts both, `Tra
 - A commit that addresses review says what was wrong, not only what changed: `Release the key when the insert fails` is a change; `Fix key leak when the insert fails` says what was wrong.
 - Every review comment gets a reply starting with `Agent:`: "Fixed in `<sha>`", the answer, or the reason it was rejected.
 - When a review comment from the human exposes an assumption you didn't share, or a mistake of yours, add a "Raised by the human" comment to the issue, marked "in review".
-- When fixes change what the description says, update it, including Verification (and its summary count), the Review notes and the Trace. A push that changes behaviour or re-records a baseline takes its scenario result from CI's report for that push, in place of the local run's.
+- When fixes change what the description says, update it, including Requirements, Gaps and assumptions, the Review notes and the Trace. After a push that changes behaviour or re-records a baseline, CI's report for that push replaces the local run's: drop or update the rows that came from the local run.
