@@ -46,11 +46,13 @@ The [spec](spec/README.md) is the source of truth. Every decision visible at Her
 
 Whoever changes behaviour must not also change what judges it. A PR never changes a judge file together with a judged file; helpers go with either. CI runs `main`'s copy of [`scripts/checks-apart.sh`](scripts/checks-apart.sh) on every PR. The scenario's binary holds none of Herald's code, so no check grades Herald by its own logic.
 
-| Kind | Files |
+| Kind | What it contains |
 |---|---|
-| Judge | `internal/scenario/` (except its `*_test.go` and baselines), `internal/scenario/judge/`, `cmd/scenario-timing/`, `internal/e2e/*.sql`, `internal/e2e/e2edb/`, `internal/e2e/postgres/schema/`, `internal/e2e/queries.go`, `reads.go`, `schema.go`, `spec/postgres-columns.md`, `internal/spanschema/`, `internal/endpointtest/`, `internal/spec/`, `internal/pgcolumns/`, `scripts/scenario.sh`, `scenario-timing.sh`, `profile.sh`, `checks-apart.sh`, `checks_apart_test.go`, `docs/testing.md`, `docs/ai-workflow.md`, `CLAUDE.md`, `.claude/rules/`, `skills/`, `hooks/`, `settings.json`, `.github/pull_request_template.md`, `.github/workflows/` |
-| Judged | the baselines (`internal/scenario/testdata/baseline.json`, `counts.json`, `traffic.json`), and every file not listed here |
-| Helper | `internal/scenario/*_test.go`, outside `judge/`; a diff that only removes lines from `spec/postgres-columns.md`, `internal/e2e/postgres/schema/*.sql` or `internal/e2e/e2edb/models.go`; a diff that only changes sqlc's version line in `internal/e2e/e2edb/*.go` or `internal/pgcolumns/pgcolumnsdb/*.go` |
+| Judge | Whatever decides if a change is good, or runs what does: the scenario's checks, margins, invariants and faults; the harness code and queries the checks rest on; the fake Endpoints and the span schema checker; the scripts that run the scenario and this split; CI's workflows; and the agent setup and docs that say how work is done and judged |
+| Judged | Herald itself: its services, migrations, spec, API and docs. Also the committed baselines, re-recorded with the change that moves them, so an intended change is a diff the reviewer approves |
+| Helper | Changes that can't make a check pass: the unit tests of the scenario's checks, a diff that only removes columns the harness may write, and a sqlc version bump in generated code |
+
+`kind()` in the script is the full list.
 
 ## Test layers
 
