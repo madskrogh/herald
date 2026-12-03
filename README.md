@@ -2,84 +2,94 @@
 
 [![CI](https://github.com/madskrogh/herald/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/madskrogh/herald/actions/workflows/ci.yml?query=branch%3Amain)
 
-Herald is two things. It is a webhook delivery service, built to production standards: a Tenant submits a Message once, and Herald works out which Endpoints want it, signs every Attempt with [Standard Webhooks](https://www.standardwebhooks.com/), and retries failures for about a day. And it is a working lab for agent-assisted development with guardrails: coding agents build it, and a human decides and merges.
+Herald is a lab for building production software with coding agents. Agents write the code; a human decides and merges. What they build is a webhook delivery service: signed, retried and observable ([the service](docs/service.md)).
 
-The lab tests a claim: the code the workflow produces holds up, and what limits the pace is whether a human understands a change well enough to merge it. The spec and observability are meant to give that understanding, so that effort moves from reading PRs to maintaining the spec and watching production. It is a hypothesis, and the history can't confirm it yet ([case study](docs/case-study.md)).
+## The workflow
 
-## Highlights
+```mermaid
+flowchart TD
+    issue["Issue<br/>problem, requirement IDs,<br/>which files are judge or judged"]
+    ask{{"Human: open points<br/>that pass the gates"}}
+    spec["Spec<br/>requirement and vectors"]
+    tests["Failing tests"]
+    code["Code"]
+    reviews["Reviews<br/>standards and spec · bugs"]
+    rejections["Rejection review<br/>every rejected finding"]
+    dispute{{"Human: a disputed rejection<br/>the author still holds"}}
+    gate["make ci<br/>scenario against main, unless light"]
+    pr["PR<br/>risk labels · CI"]
+    human{{"Human: review and merge"}}
+    main["main<br/>CI again"]
 
-**Delivery guarantees.** Delivery is at-least-once, with duplicate protection on every hop ([ADR 0001](docs/adr/0001-at-least-once-delivery.md)). herald-api writes a Message and its Deliveries in one transaction: the outbox. The handoff to herald-dispatcher is safe to repeat: a batch is marked handed off only once the dispatcher has committed it, and a resent batch inserts nothing new ([ADR 0002](docs/adr/0002-two-services-outbox-nats-handoff.md)). A request repeated with the same `Idempotency-Key` returns the original Message, and every Attempt of a Delivery carries the same `webhook-id`, so Endpoints can drop repeats. A slow Endpoint doesn't hold up Deliveries to other Endpoints ([isolation](spec/delivery.md#isolation)). And outside local development, Herald refuses to connect to private addresses, judging the address it actually dials, so an Endpoint can't make it a proxy into its own network ([Endpoint addresses](spec/security.md#endpoint-addresses)).
+    subgraph judgelane ["When the issue also needs a check changed"]
+        judge["Judge PR<br/>checks, CI, agent setup<br/>same steps, own worktree"]
+    end
 
-**The spec as the source of truth.** Every decision someone at Herald's boundaries could notice is a numbered requirement in [the spec](spec/README.md), with its status and its reason, and the ones easy to misread have test vectors. The aim is that Herald's code can be regenerated from the spec ([ADR 0007](docs/adr/0007-code-regenerated-from-the-spec.md)), so a reviewer checks a PR against the requirements it names instead of reading every line. Whether the spec is complete is untested. The regeneration audit would test it, scoped to what a milestone or a large change touched ([#164](https://github.com/madskrogh/herald/issues/164)), and it hasn't run.
+    issue --> spec --> tests --> code --> reviews --> rejections --> gate
+    issue -.-> ask -.-> spec
+    rejections -.-> dispute -.-> gate
+    gate --> pr --> human --> main
+    issue -.-> judge
+    judge -. "reviewed and<br/>merged apart" .-> human
 
-**Behaviour comparison.** A change is trusted when its behaviour can be seen. Every PR that isn't light ([which are](docs/testing.md#ci)) runs a scenario of committed traffic, with faults injected, and compares what its Endpoints received with a committed baseline, and its telemetry with a committed baseline for counts and a run of `main` on the same runner for timing. Then it checks the scenario's invariants, rules that hold on any build ([testing](docs/testing.md)). In production, the same telemetry shows whether a feature works. The same comparison also runs once before such a PR opens ([#75](https://github.com/madskrogh/herald/issues/75)).
-
-**The workflow and its evidence.** Each issue is built test-first in its own worktree, and reviewed for standards, spec and bugs before its PR opens ([how it's set up](docs/ai-workflow.md)). The [case study](docs/case-study.md) tests the claim against Herald's own history. In the PRs it read, the reviews raised about 20 findings per PR, and four problems were filed after merge. But nothing counts what the reviews missed, or how well the human understood a change, so the history can't confirm the hypothesis yet. [What would settle it](docs/case-study.md#what-would-settle-it) names the missing records. Since [#174](https://github.com/madskrogh/herald/issues/174), two of them are kept: where each defect got in, and which corrections come from the human. So the claim gets evidence from here on, recorded as the work goes rather than reconstructed afterwards.
-
-## Try it
-
-You need Go and Docker.
-
-```sh
-make up    # build and start the local stack
-make e2e   # run the end-to-end tests against it
+    classDef person fill:#fff3c4,stroke:#b58900,color:#000
+    class ask,dispute,human person
 ```
 
-The end-to-end tests take about a minute and a half. They show that Herald:
+Each issue gets its own worktree and agent session. Yellow steps are the human's; dotted paths are taken only when needed. Hooks, Make targets and CI hold the agent to its instructions. The full setup: [Working with coding agents](docs/ai-workflow.md).
 
-- delivers a Message to its Endpoint, signed;
-- retries a failed Attempt, and a timed-out one, with the same `webhook-id`;
-- marks a Delivery failed when its retry schedule runs out;
-- makes one Delivery when a request is repeated with the same `Idempotency-Key`;
-- doesn't let a slow Endpoint delay another;
-- records a Message as one trace, from the Tenant API call to every Attempt.
+## The spec and the ADRs
 
-To send a Message by hand, watch it retry and find its trace, follow [Try it](docs/try-it.md). `make down` stops the stack and deletes its data.
+The [spec](spec/README.md) is the source of truth. Every decision visible at Herald's boundaries is a numbered requirement with a reason, stated in the same PR that makes it. Easily misread requirements carry test vectors, and tests are written from them ([ADR 0013](docs/adr/0013-vectors-are-input-for-tests.md)). The aim is that the code can be regenerated from the spec ([ADR 0007](docs/adr/0007-code-regenerated-from-the-spec.md)), so a reviewer checks a PR against the requirements it names. The [ADRs](docs/adr/) hold settled decisions; changing one takes a new ADR.
 
-## How it works
+## Judges change apart from what they judge
 
+Whoever changes behaviour must not also change what judges it. A PR never changes a judge file together with a judged file; helpers go with either. CI runs `main`'s copy of [`scripts/checks-apart.sh`](scripts/checks-apart.sh) on every PR. The scenario's binary holds none of Herald's code, so no check grades Herald by its own logic.
+
+| Kind | What it contains |
+|---|---|
+| Judge | Whatever decides if a change is good, or runs what does: the scenario's checks, margins, invariants and faults; the harness code and queries the checks rest on; the fake Endpoints and the span schema checker; the scripts that run the scenario and this split; CI's workflows; and the agent setup and docs that say how work is done and judged |
+| Judged | Herald itself: its services, migrations, spec, API and docs. Also the committed baselines, re-recorded with the change that moves them, so an intended change is a diff the reviewer approves |
+| Helper | Changes that can't make a check pass: the unit tests of the scenario's checks, a diff that only removes columns the harness may write, and a sqlc version bump in generated code |
+
+`kind()` in the script is the full list.
+
+## Test layers
+
+| Layer | Runs against | Passes when it matches | Runs |
+|---|---|---|---|
+| Unit | the code, in process | the expected result | every PR |
+| Integration | real Postgres and NATS, in containers | the expected result | every PR |
+| End-to-end | the built images in the compose stack | the expected result | every full PR |
+| Behaviour comparison | the stack, under the scenario | a committed baseline, or a run of `main` for timing | every full PR, and once before it opens |
+| Scenario invariants | the stack, after the scenario | a rule that holds on any build | every full PR, and once before it opens |
+
+The scenario sends committed traffic, with faults injected, to a running stack, and judges it from outside (what the Endpoints received) and inside (Herald's spans):
+
+```mermaid
+flowchart LR
+    traffic["Traffic file<br/>and faults"] --> stack["Stack under test"]
+    stack --> edge["Edge recording"]
+    stack --> spans["Spans"]
+    edge --> b1["Edge baseline"]
+    spans --> b2["Counts baseline"]
+    spans --> b3["Timing vs main"]
+    edge --> inv["Invariants"]
+    spans --> inv
 ```
-       Tenant                                                                    Endpoint
-          │ POST /v1/messages                                            signed POST ▲
-          │ Idempotency-Key                                               webhook-id │
-┌─────────┼── herald-api ──────────────┐                ┌── herald-dispatcher ───────┼─────────┐
-│         ▼                            │                │                            │         │
-│  ┌──────────────┐   ┌────────────┐   │                │  ┌──────────────┐   ┌──────┴──────┐  │
-│  │  Tenant API  │   │   relay    │   │    ┌──────┐    │  │    intake    │   │   workers   │  │
-│  │ gRPC + REST  │   │polls outbox├───┼───►│ NATS │────┼─►│ stores batch │   │ ≤4/Endpoint │  │
-│  │ API-key auth │   │ one per api│◄--┼----│      │◄---┼--│ commit, reply│   │ sign · retry│  │
-│  └──────┬───────┘   └─────┬──────┘   │    └──────┘    │  └──────┬───────┘   └──────┬──────┘  │
-└─────────┼─────────────────┼──────────┘                └─────────┼──────────────────┼─────────┘
-          │ one transaction ▲ SKIP LOCKED claim                   │ ON CONFLICT      ▲ claim due
-          ▼                 ▼ mark handed off                     ▼ DO NOTHING       ▼ Attempts
-┌──────────────────────────────────────┐                ┌──────────────────────────────────────┐
-│       Postgres · ingest schema       │                │      Postgres · delivery schema      │
-│    Messages (outbox) · Deliveries    │                │        Deliveries · Attempts         │
-└─────────┴────────────────────────────┘                └──────────────────────────────────────┘
-          ▲ Tenants, API keys
-          │
-   ┌──────┴───────┐
-   │ herald-admin │                                         ──► batch   ◄-- reply after commit
-   └──────────────┘
-```
 
-Two services, each with its own schema. herald-api accepts a Message and writes it with its Deliveries in one transaction. A relay hands them to herald-dispatcher in batches over NATS. The dispatcher's workers make the Attempts, with a cap on how many are in flight to one Endpoint, and retry failures. Every Message is one trace, from the Tenant API call to its last Attempt, stored in ClickHouse.
+A light PR, only agent setup or prose, skips the stack ([ADR 0014](docs/adr/0014-light-prs-skip-the-stack.md)). Details: [Testing](docs/testing.md).
 
-Herald runs locally with `docker compose`, and later on a local Kubernetes cluster, and depends on no particular cloud provider. It is built to be run and read, not hosted. It has no Tenant self-service (Tenants are created with the `herald-admin` CLI), no portal for Applications (Tenants show signing secrets and delivery history in their own products), no ordered delivery, content-based routing or payload transforms, and no releases, hosting or marketing site.
+## The PR format
 
-## Status and roadmap
+Every PR fills in the same [template](.github/pull_request_template.md), for a tired reviewer: a short summary, the requirements it touches, a visual when behaviour moves, what to read closely, and only the gaps CI can't show. Review notes (every review, finding and outcome) and the Trace (defects that got past, and what the human's questions changed) stay collapsed. CI adds `risk:*` labels from the changed paths. Example: [#240](https://github.com/madskrogh/herald/pull/240).
 
-M1, the core delivery path, and M2, observability and behaviour comparison, are done. M3, the Delivery API and replay, is next. The Delivery API comes before replay because it replaces the test harness's direct reads of Herald's database: the end-to-end tests and the scenario then check Herald through its API, as a Tenant would. Later milestones are [GitHub milestones](https://github.com/madskrogh/herald/milestones), and the [`later`](https://github.com/madskrogh/herald/issues?q=is%3Aopen+label%3Alater) label marks planned work that isn't scheduled.
+## What the human decides
 
-## Built with
-
-Go, with the standard library first: `net/http` with Go 1.22+ routing patterns, `log/slog`, and `net/http/pprof`. Postgres through `pgx` and sqlc, with goose migrations embedded in the binaries. NATS through `nats.go`. gRPC, grpc-gateway and `buf` for the Tenant API. OpenTelemetry traces, through the Collector into ClickHouse. Tests use the standard `testing` package, `go-cmp` and testcontainers-go.
+The agent asks only about points that are hard to reverse, surprising and a real trade-off. Answers are recorded on the issue. The human merges every PR. Comments say who wrote them (`Agent:` or `Agent, for the human:`), and the Review notes and Trace become the evidence for changing the setup ([case study](docs/case-study.md)).
 
 ## Read more
 
-- [Spec](spec/README.md): every rule Herald follows, with its reason and test vectors.
-- [Architecture decisions](docs/adr/): the architecture, and the trade-offs behind it.
-- [Testing](docs/testing.md): the kinds of tests, and where a new check belongs.
-- [Glossary](GLOSSARY.md): the domain language used throughout the code.
-- [Working with coding agents](docs/ai-workflow.md): how the lab is set up.
-- [Case study](docs/case-study.md): what the workflow catches, and where.
+- [The service](docs/service.md): what Herald does, how it works, how to run it.
+- [Working with coding agents](docs/ai-workflow.md): the full setup.
+- [Spec](spec/README.md), [ADRs](docs/adr/), [Testing](docs/testing.md), [Glossary](GLOSSARY.md), [Case study](docs/case-study.md).

@@ -1,6 +1,6 @@
 # Try it
 
-This walks one Message from the Tenant API to an Endpoint, makes the Endpoint fail so Herald retries, and then finds the Message's trace. Start the stack first with `make up` ([README](../README.md#try-it)). Run the commands from the repository's root, in bash or zsh.
+This walks one Message from the Tenant API to an Endpoint, makes the Endpoint fail so Herald retries, and then finds the Message's trace. Start the stack first with `make up` ([the service](service.md#try-it)). Run the commands from the repository's root, in bash or zsh.
 
 ## Send a Message
 
