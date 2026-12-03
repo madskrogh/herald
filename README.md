@@ -44,7 +44,29 @@ The [spec](spec/README.md) is the source of truth. Every decision visible at Her
 
 ## Judges change apart from what they judge
 
-Whoever changes behaviour must not also change what judges it. A PR never changes a judge file (checks, margins, the scenario harness, `docs/testing.md`, CI, agent setup) together with a judged file (Herald and everything else). `kind()` in [`scripts/checks-apart.sh`](scripts/checks-apart.sh) is the list, and CI runs `main`'s copy on every PR. Baselines are judged files, re-recorded with the change that moves them, so an intended change is a diff the reviewer approves. The scenario's binary holds none of Herald's code, so no check grades Herald by its own logic.
+Whoever changes behaviour must not also change what judges it. A PR never changes a judge file together with a judged file; helpers go with either. CI runs `main`'s copy of [`scripts/checks-apart.sh`](scripts/checks-apart.sh) on every PR. The scenario's binary holds none of Herald's code, so no check grades Herald by its own logic.
+
+The files, from `kind()` in that script, where they are listed. The first row that matches wins.
+
+| Files | Kind | Why |
+|---|---|---|
+| `internal/scenario/testdata/` `baseline.json`, `counts.json`, `traffic.json` | Judged | Re-recorded with the change that moves them, so an intended change is a diff the reviewer approves |
+| `internal/scenario/judge/*` | Judge | The tests that judge Herald: the run, the traffic's coverage, the harness's imports |
+| `internal/scenario/*_test.go` | Helper | The checks' unit tests, which a span schema change breaks; not built into the run's binary |
+| the rest of `internal/scenario/*` | Judge | Checks, margins, invariants, faults, the run and its report, all built into the run's binary |
+| `cmd/scenario-timing/*` | Judge | The timing comparison and its report |
+| `spec/postgres-columns.md`, `internal/e2e/postgres/schema/*.sql`, `internal/e2e/e2edb/models.go` | Judge, or helper when the diff only removes lines | Fewer columns for the harness to write is a tighter check |
+| `internal/e2e/*.sql`, the rest of `internal/e2e/e2edb/*` and `internal/e2e/postgres/schema/*` | Judge | The check queries: removing a line can widen what they let through |
+| `internal/e2e/queries.go`, `reads.go`, `schema.go` | Judge | The harness code the checks rest on |
+| `internal/spanschema/*`, `internal/endpointtest/*`, `internal/spec/*` | Judge | The span schema checker, the fake Endpoints and the spec's parser, built into the run's binary |
+| `internal/pgcolumns/*` | Judge | Holds Herald's migrations to the column list |
+| `scripts/` `scenario.sh`, `scenario-timing.sh`, `profile.sh`, `checks-apart.sh`, `checks_apart_test.go` | Judge | Run the checks, the profiles and this job |
+| `docs/testing.md` | Judge | The margins, and what the checks are |
+| `CLAUDE.md`, `.claude/` `rules/*`, `skills/*`, `hooks/*`, `settings.json`, `.github/pull_request_template.md`, `docs/ai-workflow.md` | Judge | Agent setup: how work is done and judged |
+| `.github/workflows/*` | Judge | CI, which runs the checks |
+| everything else | Judged | Herald |
+
+One more case is a helper: a change to the judge side's sqlc-generated code (`internal/e2e/e2edb/*.go`, `internal/pgcolumns/pgcolumnsdb/*.go`) that only changes sqlc's version line, as an upgrade does.
 
 ## Test layers
 
