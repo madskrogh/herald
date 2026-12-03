@@ -11,36 +11,39 @@ This page is about how it is built: the workflow, the spec, how checks are kept 
 ```mermaid
 flowchart TD
     issue["Issue<br/>problem, requirement IDs,<br/>which files are judge or judged"]
-    ask{{"Human: open points"}}
+    ask{{"Human: open points<br/>that pass the gates"}}
     spec["Spec<br/>requirement and vectors"]
     tests["Failing tests"]
     code["Code"]
     reviews["Reviews<br/>standards and spec · bugs"]
     rejections["Rejection review<br/>every rejected finding"]
-    dispute{{"Human: disputed rejections"}}
-    gate["make ci<br/>scenario against main"]
+    dispute{{"Human: a disputed rejection<br/>the author still holds"}}
+    gate["make ci<br/>scenario against main, unless light"]
     pr["PR<br/>risk labels · CI"]
     human{{"Human: review and merge"}}
-    main["main<br/>CI again · telemetry"]
-    judge["Judge PR<br/>checks, CI, agent setup"]
+    main["main<br/>CI again"]
 
-    issue --> ask --> spec --> tests --> code --> reviews --> rejections
-    rejections --> dispute --> gate
-    rejections --> gate
+    subgraph judgelane ["When the issue also needs a check changed"]
+        judge["Judge PR<br/>checks, CI, agent setup<br/>same steps, own worktree"]
+    end
+
+    issue --> spec --> tests --> code --> reviews --> rejections --> gate
+    issue -.-> ask -.-> spec
+    rejections -.-> dispute -.-> gate
     gate --> pr --> human --> main
-    issue -. "when the issue also<br/>needs a check changed" .-> judge
-    judge -. "its own PR, reviewed<br/>and merged apart" .-> human
+    issue -.-> judge
+    judge -. "reviewed and<br/>merged apart" .-> human
 
     classDef person fill:#fff3c4,stroke:#b58900,color:#000
     class ask,dispute,human person
 ```
 
-Each issue is built in its own git worktree, by its own agent session, and lands as one PR, or two when it also needs a check changed. The yellow steps are the human's. Everything else is the agent's, held to its instructions by hooks, Make targets and CI.
+Each issue is built in its own git worktree, by its own agent session, and lands as one PR, or two when it also needs a check changed. The yellow steps are the human's; a dotted path is taken only when needed. Everything else is the agent's, held to its instructions by hooks, Make targets and CI.
 
 1. **Issue.** States the problem in plain words and names the requirements it touches. Before it is filed, its files are sorted into judge and judged (below), so it never asks for a PR CI would refuse.
 2. **Test-first.** A behaviour change starts in the spec: the requirement and any vectors, then the tests for them, failing, then the code.
-3. **Reviews before the PR.** A standards and spec review (does it follow the conventions, does it match the issue and the requirements, is every decision in the spec), then a bug review of the final diff. Every finding the author rejects goes to a fresh reviewer, who upholds or disputes the reason.
-4. **Gate.** `make ci`, which is exactly what CI runs without a stack, and once the scenario against `main` (below).
+3. **Reviews before the PR.** A standards and spec review (does it follow the conventions, does it match the issue and the requirements, is every decision in the spec), then a bug review of the final diff. Every finding the author rejects goes to a fresh reviewer, who upholds or disputes the reason. A disputed rejection is fixed, unless the author has an argument the reviewer didn't address.
+4. **Gate.** `make ci`, which is exactly what CI's `make ci` job runs, and, unless the PR is light, the scenario once against `main` (below).
 5. **PR and merge.** The description follows a fixed format (below). The human reviews and merges every PR; `main`'s ruleset requires an approval after the last push and a green `ci` check.
 
 ## The spec and the ADRs
@@ -57,7 +60,7 @@ The [ADRs](docs/adr/) hold settled decisions and the architecture. They are not 
 
 Whoever changes behaviour must not also change what judges it, for example by loosening a margin beside the change that would have failed it. So every file is one of three kinds:
 
-- **Judge files** decide whether a change is good, or run what does: the scenario's checks, margins and invariants, the harness code they rest on, `docs/testing.md`, CI's workflows, and the agent setup (`CLAUDE.md`, `.claude/`, the PR template).
+- **Judge files** decide whether a change is good, or run what does: the scenario's checks, margins and invariants, the harness code they rest on, `docs/testing.md`, CI's workflows, and the agent setup (`CLAUDE.md`, the rules, skills, hooks and settings under `.claude/`, the PR template and `docs/ai-workflow.md`).
 - **Judged files** are Herald and everything else. The committed baselines are judged too: a PR re-records them with the change that moves them, so an intended change shows up as a diff the reviewer approves.
 - **Helpers** can't make a check pass, and go with either.
 
@@ -75,7 +78,7 @@ Each layer differs in what it runs against and in what decides whether it passes
 | Integration | real Postgres and NATS, in containers | the expected result | how the services are wired, configured or deployed |
 | End-to-end | the built images in the compose stack | the expected result, one hand-picked case per test | the cases nobody picked, faults in the stack |
 | Behaviour comparison | the stack, under the scenario | a committed baseline, or a run of `main` for timing | a bug the baseline already holds |
-| Scenario invariants | the stack, after the scenario | a rule from the spec that holds on any build | inputs the traffic file doesn't have |
+| Scenario invariants | the stack, after the scenario | a rule that holds on any build | inputs the traffic file doesn't have |
 | Load test (planned, [#82](https://github.com/madskrogh/herald/issues/82)) | the stack scaled up | nothing: it measures | regressions on a PR |
 
 **The scenario** sends a committed traffic file to a running stack: Applications, Endpoints that misbehave as real ones do, and Messages in phases, with faults injected into the stack. It judges the run from both sides.
@@ -99,9 +102,9 @@ The edge shows what actually arrived, but not how long a handoff took or how lat
 | When | What |
 |---|---|
 | Before every push | `make ci`: lint, unit and integration tests with `-race`, `buf` checks, generated code up to date |
-| Once, before the PR opens | the scenario against `origin/main`, with a stack for each, for the behaviour and timing comparison |
+| Once, before a full PR opens | the scenario against `origin/main`, with a stack for each, for the behaviour and timing comparison |
 | Every PR | `make ci`, the check-changes job (judge and judged files apart), and the risk labels |
-| Every full PR, and `main` after each merge | image builds, the end-to-end tests, and the scenario against `main` |
+| Every full PR, and `main` after each merge | image builds, the end-to-end tests, and the scenario against the `main` before the change |
 
 A light PR, one that changes only agent setup or prose, skips the stack ([ADR 0014](docs/adr/0014-light-prs-skip-the-stack.md)). [Testing](docs/testing.md) says where a new check belongs.
 
@@ -121,13 +124,13 @@ CI also labels the PR `risk:migration`, `risk:wire`, `risk:state` or `risk:signi
 
 ## What the human decides
 
-The agent asks only when a point is hard to reverse, surprising without context, and a real trade-off, and only for three cases: a point the issue leaves open, a rejected finding a reviewer disputes, and a change to the agent setup. Everything else is the agent's call, settled by the spec, the ADRs and the workflow. Each answer is recorded on the issue, so a later change is checked against it.
+The agent asks only when a point is hard to reverse, surprising without context, and a real trade-off, and only for three cases: a point the issue leaves open; a rejected finding the reviewer disputes, when the author has an argument the reviewer didn't address, or one that rests on the issue's intent; and a change to the agent setup. Everything else is the agent's call, settled by the spec, the ADRs and the workflow. Each answer is recorded on the issue, so a later change is checked against it.
 
 The human merges every PR. Agent setup is a judge file, so it never changes inside a feature PR: it is proposed by the agent, agreed by the human, and reviewed in a PR of its own.
 
 ## What the work records
 
-The human and the agent post as one GitHub account, so each comment says who wrote it: an `Agent:` line for the agent's own words, `Agent, for the human:` for a decision it records. A hook refuses an agent comment without one. Alongside the Review notes and the Trace, an issue records when the human's question exposed an assumption, as it happens. These are the evidence for changing the setup: findings that keep coming up become rules, and procedures repeated across PRs become skills. The [case study](docs/case-study.md) counts them over Herald's history.
+The human and the agent post as one GitHub account, so each comment says who wrote it: an `Agent:` line for the agent's own words, `Agent, for the human:` for a decision it records. A hook refuses a comment posted with `gh` that has neither, so a comment without one is the human's. Alongside the Review notes and the Trace, an issue records when the human's question exposed an assumption, as it happens. These are the evidence for changing the setup: findings that keep coming up become rules, and procedures repeated across PRs become skills. The [case study](docs/case-study.md) counts the Review notes of the earlier PRs, and says what the newer records will add.
 
 ## Read more
 

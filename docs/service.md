@@ -59,7 +59,7 @@ Herald runs locally with `docker compose`, and later on a local Kubernetes clust
 
 ## Status and roadmap
 
-M1, the core delivery path, and M2, observability and behaviour comparison, are done. M3, the Delivery API and replay, is in progress. Both have landed, and the end-to-end tests and the scenario now read Herald through the Delivery API, as a Tenant would, not through its database. Retention is still to come. Later milestones are [GitHub milestones](https://github.com/madskrogh/herald/milestones), and the [`later`](https://github.com/madskrogh/herald/issues?q=is%3Aopen+label%3Alater) label marks planned work that isn't scheduled.
+M1, the core delivery path, and M2, observability and behaviour comparison, are done. M3, the Delivery API and replay, is in progress. The Delivery API and replay have landed, and the end-to-end tests and the scenario now read Herald through the Delivery API, as a Tenant would, not through its database. Retention, and a few fixes and checks, are still to come ([M3](https://github.com/madskrogh/herald/milestone/2)). Later milestones are [GitHub milestones](https://github.com/madskrogh/herald/milestones), and the [`later`](https://github.com/madskrogh/herald/issues?q=is%3Aopen+label%3Alater) label marks planned work that isn't scheduled.
 
 ## Built with
 

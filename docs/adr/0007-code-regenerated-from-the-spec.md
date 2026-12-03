@@ -62,7 +62,7 @@ Each fact has one home, and everything else links to it.
 | Words | `GLOSSARY.md` |
 | Reasons, and the architecture | the ADRs, which are never edited, only superseded |
 | Shapes | the protos and the OpenAPI spec generated from them, the golden responses, the telemetry schema file, the Postgres column list |
-| What Herald is and how to run it | the README |
+| What Herald is and how to run it | the README, and `docs/service.md` |
 
 The spec, the shapes, `GLOSSARY.md` and the ADRs are what the code is regenerated from. The README describes; it isn't an input, so anything in it a regeneration would need belongs in the spec or an ADR. If the spec and another document disagree about behaviour, the spec wins. `docs/design.md` is split between the spec and the README, and retired.
 
