@@ -20,9 +20,8 @@ const (
 	defaultMaxMessages = 1000
 )
 
-// interval is how long Run waits between rounds. Far shorter than Lag, so
-// that rounds that fail, or a service that restarts, don't take deletion
-// past it.
+// interval is how long Run waits between the starts of rounds: the spec's
+// `retention-interval`.
 const interval = time.Hour
 
 // tracerName names the tracer of the rounds' spans.
@@ -39,8 +38,9 @@ type Store interface {
 type Config struct {
 	// TracerProvider makes the spans of each round, or nil for none.
 	TracerProvider trace.TracerProvider
-	// MaxMessages is the most Messages one transaction deletes. A round
-	// goes on until it deletes fewer.
+	// MaxMessages is the most Messages one transaction deletes, or zero for
+	// the default. A round goes on until it deletes fewer. Tests set it, to
+	// make a round take several.
 	MaxMessages int
 }
 

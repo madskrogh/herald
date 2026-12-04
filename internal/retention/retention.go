@@ -10,15 +10,11 @@ import (
 	"uuid"
 )
 
-const (
-	// Retention is how long Herald keeps a Message, counted from when it was
-	// accepted: the spec's `retention`. A Message older than this is gone,
-	// whether or not a round has deleted it yet (R-137).
-	Retention = 30 * 24 * time.Hour
-	// Lag is how long after a Message passes Retention it may take to delete
-	// it: the spec's `retention-lag`.
-	Lag = 24 * time.Hour
-)
+// Retention is how long Herald keeps a Message, counted from when it was
+// accepted: the spec's `retention`. A Message older than this is gone,
+// whether or not a round has deleted it yet (R-137). Rounds run every
+// `retention-interval`, to delete it within `retention-lag`.
+const Retention = 30 * 24 * time.Hour
 
 // Cutoff returns when a Message must have been accepted to be kept at now:
 // one accepted before it is older than Retention.

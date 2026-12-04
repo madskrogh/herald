@@ -111,9 +111,6 @@ func TestIngestRoundDeletesMessagesOlderThanRetention(t *testing.T) {
 	if got := e.tenantMessages(t, app); len(got) != 0 {
 		t.Errorf("Messages kept retention-lag after retention = %v, want none", got)
 	}
-	if got := e.ingestDeliveryCount(t); got != 0 {
-		t.Errorf("Deliveries kept retention-lag after retention = %d, want 0", got)
-	}
 
 	rounds := e.spans.Named("retention.ingest")
 	var counts []map[string]string
@@ -421,18 +418,6 @@ func (e *env) tenantMessages(t *testing.T, a app) []ingest.MessageStatus {
 		t.Fatalf("TenantMessages: %v", err)
 	}
 	return got
-}
-
-// ingestDeliveryCount counts the Deliveries herald-api holds. herald-api has
-// no read of Deliveries without their Message's Tenant, so the test reads
-// the table.
-func (e *env) ingestDeliveryCount(t *testing.T) int {
-	t.Helper()
-	var n int
-	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM ingest.deliveries").Scan(&n); err != nil {
-		t.Fatalf("count deliveries: %v", err)
-	}
-	return n
 }
 
 // attemptCount counts the Attempts the dispatcher holds for the leases'

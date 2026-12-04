@@ -226,10 +226,10 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 	// One relay per process (ADR 0012): replicas each run one, and claim
 	// different Messages.
 	relay := outbox.NewRelay(store, nc, outbox.Config{Subject: handoff.Subject, TracerProvider: tp}, logger)
-	relayCtx, stopRelay := context.WithCancel(ctx)
+	backgroundCtx, stopBackground := context.WithCancel(ctx)
 	relayDone := make(chan struct{})
 	go func() {
-		relay.Run(relayCtx)
+		relay.Run(backgroundCtx)
 		close(relayDone)
 	}()
 	// Each replica runs retention rounds too; one Message is deleted by one
@@ -237,8 +237,8 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 	rounds := retention.NewIngestRound(store, retention.Config{TracerProvider: tp}, logger)
 	roundsDone := make(chan struct{})
 	go func() {
-		rounds.Run(relayCtx)
-		close(roundsDone)
+		defer close(roundsDone)
+		rounds.Run(backgroundCtx)
 	}()
 
 	// Both servers run until shutdown, so anything they return before it is a
@@ -252,7 +252,7 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 	// A round in progress is rolled back, and its Messages wait in the outbox
 	// for the next relay to run. A retention round in progress is rolled
 	// back too, and the next one deletes what it didn't.
-	stopRelay()
+	stopBackground()
 	<-relayDone
 	<-roundsDone
 

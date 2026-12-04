@@ -142,9 +142,9 @@ Why: a replay can come weeks after its Message, and joining the Message's trace 
 
 ### R-138 · implemented
 
-Each retention round MUST have a span that starts a trace of its own: `retention.ingest` from herald-api and `retention.delivery` from a dispatcher, with how many Messages, Deliveries and, from a dispatcher, Attempts the round deleted. A round that fails MUST still have its span, with outcome `failed`, the counts it deleted before it failed, and its error.
+Each service MUST run a retention round when it starts, and one `retention-interval` after the start of each. Each retention round MUST have a span that starts a trace of its own: `retention.ingest` from herald-api and `retention.delivery` from a dispatcher, with how many Messages, Deliveries and, from a dispatcher, Attempts the round deleted. A round that fails MUST still have its span, with outcome `failed`, the counts it deleted before it failed, and its error, and MUST log a warning line with `msg` `retention round failed` and its `error`.
 
-Why: rounds bound storage (R-18), and nothing else shows them working. A round's counts and duration show retention keeping up, and a stalled job shows as rounds that delete nothing for days while Messages age past `retention`. A round holds Messages of many Tenants and traces, so it carries none of their IDs and is a trace of its own (decided in #171).
+Why: rounds bound storage (R-18), and nothing else shows them working. Each replica runs its own rounds, and a Message one has locked is skipped by the others, so replicas never wait on each other. A round's counts and duration show retention keeping up, and a stalled job shows as rounds that delete nothing for days while Messages age past `retention`. A round holds Messages of many Tenants and traces, so it carries none of their IDs and is a trace of its own (decided in #171).
 
 | Round | Span | Parent | Counts |
 |---|---|---|---|
@@ -163,6 +163,12 @@ Why: a Message deleted before handoff was never delivered, and its Tenant may no
 | in the Outbox | `deleted_in_outbox` | (empty) | `message_id`, `tenant_id`, `outcome` |
 | Parked with `payload is not valid` | `deleted_parked` | `payload is not valid` | `message_id`, `tenant_id`, `outcome`, `error` |
 | handed off | no span | | no line |
+
+### R-140 · planned
+
+When Herald deletes a Message (R-18), it MUST NOT delete the Message's spans, and the span store MUST NOT expire spans by their age.
+
+Why: spans stay useful after Postgres has deleted a Message: they still say whether it was handed off, and each Attempt's status code, timing and error. They hold no payload or Endpoint URL ([R-82](#r-82--implemented)), so keeping them keeps nothing a Tenant sent (decided in #171). Planned, because nothing checks the span store's configuration yet.
 
 ### R-54 · implemented
 
