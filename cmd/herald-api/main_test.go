@@ -40,7 +40,7 @@ func TestRunServesTheTenantAPIUntilCancelled(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration")
 	}
-	rest := testRunServes(t, natstest.URL(t))
+	rest := withoutRetentionWarning(testRunServes(t, natstest.URL(t)))
 	want := []logRecord{{Level: "INFO", Msg: "stopped", Service: "herald-api"}}
 	if diff := cmp.Diff(want, rest); diff != "" {
 		t.Errorf("log after started (-want +got):\n%s", diff)
@@ -60,7 +60,7 @@ func TestRunServesWithoutNATS(t *testing.T) {
 	// The relay warns of each round that fails for want of NATS, as many as
 	// ran before the service stopped.
 	var got []logRecord
-	for _, rec := range rest {
+	for _, rec := range withoutRetentionWarning(rest) {
 		if rec != (logRecord{Level: "WARN", Msg: "outbox round failed", Service: "herald-api"}) {
 			got = append(got, rec)
 		}
@@ -69,6 +69,19 @@ func TestRunServesWithoutNATS(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("log after started, apart from the relay's warnings (-want +got):\n%s", diff)
 	}
+}
+
+// withoutRetentionWarning returns recs without the warning of a retention
+// round that the service's stop cut off (R-138): the service starts a round
+// as it starts, and the tests stop it soon after, maybe during the round.
+func withoutRetentionWarning(recs []logRecord) []logRecord {
+	var kept []logRecord
+	for _, rec := range recs {
+		if rec != (logRecord{Level: "WARN", Msg: "retention round failed", Service: "herald-api"}) {
+			kept = append(kept, rec)
+		}
+	}
+	return kept
 }
 
 // testRunServes runs the service with NATS at natsURL, checks that it serves
