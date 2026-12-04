@@ -1,8 +1,8 @@
 -- name: InsertMessage :batchexec
 -- A Message sent again, after a lost reply, is already stored and left as it
 -- is.
-INSERT INTO delivery.messages (id, tenant_id, application_id, event_type, payload)
-VALUES (@id, @tenant_id, sqlc.narg(application_id), @event_type, @payload)
+INSERT INTO delivery.messages (id, tenant_id, application_id, event_type, payload, accepted_at)
+VALUES (@id, @tenant_id, sqlc.narg(application_id), @event_type, @payload, sqlc.narg(accepted_at))
 ON CONFLICT (id) DO NOTHING;
 
 -- name: InsertDelivery :batchexec
@@ -179,3 +179,41 @@ FROM delivery.messages m
 WHERE d.id = @id AND m.id = d.message_id AND m.tenant_id = @tenant_id
   AND d.state IN ('succeeded', 'failed')
 RETURNING d.replay;
+
+-- name: DeleteMessagesAcceptedBefore :one
+-- Deletes up to @max_messages of the Messages accepted before @before, oldest
+-- first, with their Deliveries and their Attempts (R-18), and counts each.
+-- A Message stored before Batches carried when it was accepted counts from
+-- when it was stored. A Message another transaction holds is skipped rather
+-- than waited for: a later round deletes it. A Delivery a worker is
+-- recording an Attempt for is waited for, and the worker's lease is then
+-- lost. Every row goes in the same statement, whose foreign-key checks run
+-- at its end.
+WITH expired AS (
+    SELECT id FROM delivery.messages
+    WHERE coalesce(accepted_at, created_at) < @before::timestamptz
+    ORDER BY coalesce(accepted_at, created_at)
+    LIMIT @max_messages::integer
+    FOR UPDATE SKIP LOCKED
+),
+deleted_attempts AS (
+    DELETE FROM delivery.attempts a
+    USING delivery.deliveries d, expired e
+    WHERE a.delivery_id = d.id AND d.message_id = e.id
+    RETURNING 1
+),
+deleted_deliveries AS (
+    DELETE FROM delivery.deliveries d
+    USING expired e
+    WHERE d.message_id = e.id
+    RETURNING 1
+),
+deleted_messages AS (
+    DELETE FROM delivery.messages m
+    USING expired e
+    WHERE m.id = e.id
+    RETURNING 1
+)
+SELECT (SELECT count(*) FROM deleted_messages)::integer AS messages,
+       (SELECT count(*) FROM deleted_deliveries)::integer AS deliveries,
+       (SELECT count(*) FROM deleted_attempts)::integer AS attempts;

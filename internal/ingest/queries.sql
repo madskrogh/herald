@@ -111,18 +111,22 @@ FROM ingest.messages
 WHERE tenant_id = @tenant_id AND idempotency_key = @idempotency_key::text;
 
 -- name: GetMessage :one
--- The Message as the Tenant API shows it: never its park_error (R-122).
+-- The Message as the Tenant API shows it: never its park_error (R-122). A
+-- Message accepted before @kept_since is older than retention, and gone
+-- whether or not it has been deleted yet (R-137).
 SELECT id, tenant_id, application_id, event_type, payload, created_at, handed_off_at, parked_at
 FROM ingest.messages
-WHERE tenant_id = @tenant_id AND id = @id;
+WHERE tenant_id = @tenant_id AND id = @id AND created_at >= @kept_since;
 
 -- name: ListMessages :many
 -- A page of the Messages of the Tenant's Application, newest first: those
 -- before the ID @before, in descending ID order. The columns of GetMessage
--- but the payload, which a list leaves out (R-125).
+-- but the payload, which a list leaves out (R-125). Messages accepted before
+-- @kept_since are left out, as GetMessage leaves them out.
 SELECT id, tenant_id, application_id, event_type, created_at, handed_off_at, parked_at
 FROM ingest.messages
 WHERE tenant_id = @tenant_id AND application_id = @application_id AND id < @before
+  AND created_at >= @kept_since
 ORDER BY id DESC
 LIMIT @max_results;
 
@@ -149,7 +153,7 @@ ORDER BY endpoint_id;
 -- first, for the relay's transaction. Rows another relay has claimed are
 -- skipped rather than waited for, so concurrent relays claim different
 -- Messages. Parked Messages are not in the outbox.
-SELECT id, tenant_id, application_id, event_type, payload, coalesce(traceparent, '')::text AS traceparent
+SELECT id, tenant_id, application_id, event_type, payload, coalesce(traceparent, '')::text AS traceparent, created_at
 FROM ingest.messages
 WHERE handed_off_at IS NULL AND parked_at IS NULL
 ORDER BY id
@@ -200,7 +204,8 @@ ORDER BY id;
 -- name: GetDeliveryForReplay :one
 -- The Tenant's Delivery with what a replay needs: when its Message was
 -- accepted, the trace context it was accepted under, and its Endpoint's
--- signing secrets, oldest first. Every Delivery has at least one.
+-- signing secrets, oldest first. Every Delivery has at least one. A Delivery
+-- whose Message was accepted before @kept_since is gone, as GetMessage says.
 SELECT d.id, d.message_id, d.endpoint_id, m.created_at AS message_created_at,
        coalesce(m.traceparent, '')::text AS message_traceparent,
        (SELECT array_agg(s.ciphertext ORDER BY s.id)
@@ -208,4 +213,43 @@ SELECT d.id, d.message_id, d.endpoint_id, m.created_at AS message_created_at,
         WHERE s.endpoint_id = d.endpoint_id)::bytea[] AS signing_secrets
 FROM ingest.deliveries d
 JOIN ingest.messages m ON m.id = d.message_id
-WHERE d.id = @id AND m.tenant_id = @tenant_id;
+WHERE d.id = @id AND m.tenant_id = @tenant_id AND m.created_at >= @kept_since;
+
+-- name: DeliveryOfTenant :one
+-- Whether the Delivery exists and its Message is the Tenant's, accepted at
+-- or after @kept_since, as GetMessage says.
+SELECT EXISTS (
+    SELECT 1
+    FROM ingest.deliveries d
+    JOIN ingest.messages m ON m.id = d.message_id
+    WHERE d.id = @id AND m.tenant_id = @tenant_id AND m.created_at >= @kept_since
+)::boolean AS found;
+
+-- name: DeleteMessagesAcceptedBefore :many
+-- Deletes up to @max_messages of the Messages accepted before @before, oldest
+-- first, with their Deliveries (R-18), and returns each with how many
+-- Deliveries it had and where it was. Rows another transaction holds, such
+-- as a relay's claim, are skipped rather than waited for: a later round
+-- deletes them. The Deliveries go in the same statement, whose foreign-key
+-- checks run at its end.
+WITH expired AS (
+    SELECT id FROM ingest.messages
+    WHERE created_at < @before::timestamptz
+    ORDER BY created_at
+    LIMIT @max_messages
+    FOR UPDATE SKIP LOCKED
+),
+deleted_deliveries AS (
+    DELETE FROM ingest.deliveries d
+    USING expired e
+    WHERE d.message_id = e.id
+    RETURNING d.message_id
+)
+DELETE FROM ingest.messages m
+USING expired e
+WHERE m.id = e.id
+RETURNING m.id, m.tenant_id, m.application_id,
+          (m.handed_off_at IS NOT NULL)::boolean AS handed_off,
+          (m.parked_at IS NOT NULL)::boolean AS parked,
+          coalesce(m.park_error, '')::text AS park_error,
+          (SELECT count(*) FROM deleted_deliveries dd WHERE dd.message_id = m.id)::integer AS delivery_count;

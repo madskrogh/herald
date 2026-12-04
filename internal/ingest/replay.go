@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/madskrogh/herald/internal/ingest/ingestdb"
+	"github.com/madskrogh/herald/internal/retention"
 )
 
 // ReplayableDelivery is a Delivery with what a replay needs of the Message it
@@ -30,9 +31,10 @@ type ReplayableDelivery struct {
 }
 
 // DeliveryForReplay returns the Tenant's Delivery with what a replay needs.
-// Another Tenant's Delivery is reported as ErrNotFound.
-func (s *Store) DeliveryForReplay(ctx context.Context, tenantID, id uuid.UUID) (ReplayableDelivery, error) {
-	row, err := s.q.GetDeliveryForReplay(ctx, ingestdb.GetDeliveryForReplayParams{TenantID: tenantID, ID: id})
+// Another Tenant's Delivery, and one whose Message is older than retention at
+// now, are reported as ErrNotFound (R-137).
+func (s *Store) DeliveryForReplay(ctx context.Context, tenantID, id uuid.UUID, now time.Time) (ReplayableDelivery, error) {
+	row, err := s.q.GetDeliveryForReplay(ctx, ingestdb.GetDeliveryForReplayParams{TenantID: tenantID, ID: id, KeptSince: retention.Cutoff(now)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ReplayableDelivery{}, fmt.Errorf("get delivery %s: %w", id, ErrNotFound)
 	}
@@ -47,4 +49,18 @@ func (s *Store) DeliveryForReplay(ctx context.Context, tenantID, id uuid.UUID) (
 		MessageTraceParent: row.MessageTraceparent,
 		SigningSecrets:     row.SigningSecrets,
 	}, nil
+}
+
+// DeliveryOfTenant returns nil if the Delivery exists and is the Tenant's.
+// Another Tenant's Delivery, and one whose Message is older than retention at
+// now, are reported as ErrNotFound (R-137).
+func (s *Store) DeliveryOfTenant(ctx context.Context, tenantID, id uuid.UUID, now time.Time) error {
+	found, err := s.q.DeliveryOfTenant(ctx, ingestdb.DeliveryOfTenantParams{TenantID: tenantID, ID: id, KeptSince: retention.Cutoff(now)})
+	if err != nil {
+		return fmt.Errorf("find delivery %s: %w", id, err)
+	}
+	if !found {
+		return fmt.Errorf("find delivery %s: %w", id, ErrNotFound)
+	}
+	return nil
 }

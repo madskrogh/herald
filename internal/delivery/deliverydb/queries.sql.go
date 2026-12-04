@@ -134,6 +134,63 @@ func (q *Queries) CountInFlight(ctx context.Context, arg CountInFlightParams) (i
 	return column_1, err
 }
 
+const deleteMessagesAcceptedBefore = `-- name: DeleteMessagesAcceptedBefore :one
+WITH expired AS (
+    SELECT id FROM delivery.messages
+    WHERE coalesce(accepted_at, created_at) < $1::timestamptz
+    ORDER BY coalesce(accepted_at, created_at)
+    LIMIT $2::integer
+    FOR UPDATE SKIP LOCKED
+),
+deleted_attempts AS (
+    DELETE FROM delivery.attempts a
+    USING delivery.deliveries d, expired e
+    WHERE a.delivery_id = d.id AND d.message_id = e.id
+    RETURNING 1
+),
+deleted_deliveries AS (
+    DELETE FROM delivery.deliveries d
+    USING expired e
+    WHERE d.message_id = e.id
+    RETURNING 1
+),
+deleted_messages AS (
+    DELETE FROM delivery.messages m
+    USING expired e
+    WHERE m.id = e.id
+    RETURNING 1
+)
+SELECT (SELECT count(*) FROM deleted_messages)::integer AS messages,
+       (SELECT count(*) FROM deleted_deliveries)::integer AS deliveries,
+       (SELECT count(*) FROM deleted_attempts)::integer AS attempts
+`
+
+type DeleteMessagesAcceptedBeforeParams struct {
+	Before      time.Time
+	MaxMessages int32
+}
+
+type DeleteMessagesAcceptedBeforeRow struct {
+	Messages   int32
+	Deliveries int32
+	Attempts   int32
+}
+
+// Deletes up to @max_messages of the Messages accepted before @before, oldest
+// first, with their Deliveries and their Attempts (R-18), and counts each.
+// A Message stored before Batches carried when it was accepted counts from
+// when it was stored. A Message another transaction holds is skipped rather
+// than waited for: a later round deletes it. A Delivery a worker is
+// recording an Attempt for is waited for, and the worker's lease is then
+// lost. Every row goes in the same statement, whose foreign-key checks run
+// at its end.
+func (q *Queries) DeleteMessagesAcceptedBefore(ctx context.Context, arg DeleteMessagesAcceptedBeforeParams) (DeleteMessagesAcceptedBeforeRow, error) {
+	row := q.db.QueryRow(ctx, deleteMessagesAcceptedBefore, arg.Before, arg.MaxMessages)
+	var i DeleteMessagesAcceptedBeforeRow
+	err := row.Scan(&i.Messages, &i.Deliveries, &i.Attempts)
+	return i, err
+}
+
 const deliveryOfTenant = `-- name: DeliveryOfTenant :one
 SELECT EXISTS (
     SELECT 1

@@ -341,11 +341,12 @@ func TestDeliveryCallsFailWithoutADispatcher(t *testing.T) {
 	key := a.newTenant(t, "Acme")
 	other := a.newTenant(t, "Globex")
 	messageID := sendMessage(t, a, key)
+	deliveryID, _ := a.ingestDelivery(t, key)
 
 	for _, tr := range transports {
 		t.Run(tr.name, func(t *testing.T) {
 			t.Parallel()
-			calls := []call{listDeliveries(messageID, 0, ""), listAttempts(uuid.NewV7().String(), 0, "")}
+			calls := []call{listDeliveries(messageID, 0, ""), listAttempts(deliveryID, 0, "")}
 			for _, c := range calls {
 				if code := tr.invoke(t, a, "Bearer "+key, c, nil); code != codes.Unavailable {
 					t.Errorf("%s: code = %s, want Unavailable", c.grpcMethod, code)
@@ -356,6 +357,9 @@ func TestDeliveryCallsFailWithoutADispatcher(t *testing.T) {
 			// as this Tenant can tell.
 			if code := tr.invoke(t, a, "Bearer "+other, listDeliveries(messageID, 0, ""), nil); code != codes.NotFound {
 				t.Errorf("another Tenant's Message: code = %s, want NotFound", code)
+			}
+			if code := tr.invoke(t, a, "Bearer "+other, listAttempts(deliveryID, 0, ""), nil); code != codes.NotFound {
+				t.Errorf("another Tenant's Delivery: code = %s, want NotFound", code)
 			}
 		})
 	}

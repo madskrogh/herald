@@ -18,6 +18,7 @@ import (
 	readv1 "github.com/madskrogh/herald/internal/gen/herald/read/v1"
 	tenantv1 "github.com/madskrogh/herald/internal/gen/herald/tenant/v1"
 	"github.com/madskrogh/herald/internal/ingest"
+	"github.com/madskrogh/herald/internal/retention"
 )
 
 // DeliveryReader reads Deliveries and Attempts from the dispatchers, which
@@ -45,13 +46,9 @@ type DeliveryReplayer interface {
 	Replay(ctx context.Context, tenantID, deliveryID uuid.UUID, signingSecrets [][]byte, messageTraceParent string) (int32, error)
 }
 
-// retention is how long Herald keeps a Message with its Deliveries and
-// Attempts (the spec's retention), and replayMargin how much of it a Delivery
-// needs left to be replayed (replay-margin, R-136).
-const (
-	retention    = 30 * 24 * time.Hour
-	replayMargin = 25 * time.Hour
-)
+// replayMargin is how much of its Message's retention a Delivery needs left
+// to be replayed (replay-margin, R-136).
+const replayMargin = 25 * time.Hour
 
 // deliveryServer implements DeliveryService.
 type deliveryServer struct {
@@ -74,7 +71,7 @@ func (s *deliveryServer) ListDeliveries(ctx context.Context, req *tenantv1.ListD
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.store.Message(ctx, tenantID(ctx), messageID); err != nil {
+	if _, err := s.store.Message(ctx, tenantID(ctx), messageID, s.now()); err != nil {
 		return nil, err
 	}
 	if s.reader == nil {
@@ -120,6 +117,11 @@ func (s *deliveryServer) ListAttempts(ctx context.Context, req *tenantv1.ListAtt
 	if err != nil {
 		return nil, err
 	}
+	// herald-api checks that the Delivery's Message isn't older than
+	// retention (R-137): a dispatcher may not have deleted it yet.
+	if err := s.store.DeliveryOfTenant(ctx, tenantID(ctx), deliveryID, s.now()); err != nil {
+		return nil, err
+	}
 	if s.reader == nil {
 		return nil, deliveryread.ErrUnavailable
 	}
@@ -157,11 +159,11 @@ func (s *deliveryServer) ReplayDelivery(ctx context.Context, req *tenantv1.Repla
 	if err != nil {
 		return nil, err
 	}
-	d, err := s.store.DeliveryForReplay(ctx, tenantID(ctx), deliveryID)
+	d, err := s.store.DeliveryForReplay(ctx, tenantID(ctx), deliveryID, s.now())
 	if err != nil {
 		return nil, err
 	}
-	if left := d.MessageAcceptedAt.Add(retention).Sub(s.now()); left < replayMargin {
+	if left := d.MessageAcceptedAt.Add(retention.Retention).Sub(s.now()); left < replayMargin {
 		return nil, status.Error(codes.FailedPrecondition, "the Delivery's Message is too old to replay: its retry schedule wouldn't finish before the Message is deleted. Create a new Message")
 	}
 	if s.replayer == nil {

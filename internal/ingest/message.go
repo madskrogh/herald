@@ -12,6 +12,7 @@ import (
 
 	"github.com/madskrogh/herald/internal/eventtype"
 	"github.com/madskrogh/herald/internal/ingest/ingestdb"
+	"github.com/madskrogh/herald/internal/retention"
 )
 
 // idempotencyKeyTTL is how long an Idempotency-Key holds the Message it was
@@ -54,9 +55,10 @@ type Message struct {
 }
 
 // Message returns the Tenant's Message with the given ID, without its
-// Deliveries. Another Tenant's Message is reported as ErrNotFound.
-func (s *Store) Message(ctx context.Context, tenantID, id uuid.UUID) (Message, error) {
-	row, err := s.q.GetMessage(ctx, ingestdb.GetMessageParams{TenantID: tenantID, ID: id})
+// Deliveries. Another Tenant's Message, and one older than retention at now,
+// are reported as ErrNotFound (R-137).
+func (s *Store) Message(ctx context.Context, tenantID, id uuid.UUID, now time.Time) (Message, error) {
+	row, err := s.q.GetMessage(ctx, ingestdb.GetMessageParams{TenantID: tenantID, ID: id, KeptSince: retention.Cutoff(now)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Message{}, fmt.Errorf("get message %s: %w", id, ErrNotFound)
 	}
@@ -84,8 +86,9 @@ func toShownMessage(row ingestdb.GetMessageRow) Message {
 // ListMessages returns up to maxResults of the Messages of the Tenant's
 // Application whose IDs come before the ID before, newest first: in
 // descending ID order. The Messages come without their payloads (R-125) or
-// their Deliveries. Another Tenant's Application is reported as ErrNotFound.
-func (s *Store) ListMessages(ctx context.Context, tenantID, applicationID, before uuid.UUID, maxResults int32) ([]Message, error) {
+// their Deliveries, and those older than retention at now are left out
+// (R-137). Another Tenant's Application is reported as ErrNotFound.
+func (s *Store) ListMessages(ctx context.Context, tenantID, applicationID, before uuid.UUID, maxResults int32, now time.Time) ([]Message, error) {
 	if _, err := s.Application(ctx, tenantID, applicationID); err != nil {
 		return nil, fmt.Errorf("list messages: %w", err)
 	}
@@ -94,6 +97,7 @@ func (s *Store) ListMessages(ctx context.Context, tenantID, applicationID, befor
 		ApplicationID: applicationID,
 		Before:        before,
 		MaxResults:    maxResults,
+		KeptSince:     retention.Cutoff(now),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list messages: %w", err)

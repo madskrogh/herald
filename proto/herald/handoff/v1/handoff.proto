@@ -13,6 +13,8 @@ syntax = "proto3";
 // in 0190a5e4-7b2c-7d3e-9f40-1a2b3c4d5e6f.
 package herald.handoff.v1;
 
+import "google/protobuf/timestamp.proto";
+
 // Batch is one handoff: a set of Messages, each with all of its Deliveries.
 // A Message's Deliveries are never split across Batches, and its payload is
 // sent once however many Deliveries it has.
@@ -44,6 +46,10 @@ message Message {
   // the Batch carrying one in a NATS header. Empty from a relay that
   // predates it, and then the dispatcher starts a trace of its own.
   string traceparent = 7;
+  // When herald-api accepted the Message, which retention counts from on
+  // both sides of the handoff. Unset from a relay that predates it, and then
+  // the dispatcher counts from when it stored the Message.
+  google.protobuf.Timestamp accepted_at = 8;
 }
 
 // Delivery is the Message on its way to one Endpoint.

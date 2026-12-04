@@ -487,9 +487,10 @@ Why: Deliveries and their Attempts are stored by the dispatchers, which are the 
 | Dispatchers | Call | Result |
 |---|---|---|
 | none running | list Deliveries of the Tenant's Message | `UNAVAILABLE` / `503` |
-| none running | list Attempts of a Delivery | `UNAVAILABLE` / `503` |
+| none running | list Attempts of the Tenant's Delivery | `UNAVAILABLE` / `503` |
 | none running | get Message | the Message |
 | none running | list Deliveries of a Message of Tenant B | `NOT_FOUND` / `404` |
+| none running | list Attempts of a Delivery of Tenant B, or one that doesn't exist | `NOT_FOUND` / `404` |
 
 ### R-132 · implemented
 

@@ -84,8 +84,8 @@ func (b *InsertDeliveryBatchResults) Close() error {
 }
 
 const insertMessage = `-- name: InsertMessage :batchexec
-INSERT INTO delivery.messages (id, tenant_id, application_id, event_type, payload)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO delivery.messages (id, tenant_id, application_id, event_type, payload, accepted_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (id) DO NOTHING
 `
 
@@ -101,6 +101,7 @@ type InsertMessageParams struct {
 	ApplicationID pgtype.UUID
 	EventType     string
 	Payload       []byte
+	AcceptedAt    pgtype.Timestamptz
 }
 
 // A Message sent again, after a lost reply, is already stored and left as it
@@ -114,6 +115,7 @@ func (q *Queries) InsertMessage(ctx context.Context, arg []InsertMessageParams) 
 			a.ApplicationID,
 			a.EventType,
 			a.Payload,
+			a.AcceptedAt,
 		}
 		batch.Queue(insertMessage, vals...)
 	}
