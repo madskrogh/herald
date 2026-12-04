@@ -18,6 +18,9 @@ Each span is one wide span: it carries everything known at that point, so a ques
 | `read_attempts` | herald-dispatcher | `tenant_api.call` | may | | A dispatcher reading a Delivery's Attempts for a list Attempts call, in the call's trace. |
 | `replay_delivery` | herald-dispatcher | `tenant_api.call` | may | `tenant_api.call` | A dispatcher replaying a Delivery for a replay call ([R-135](observability.md#r-135--implemented)), in the call's trace, which is not the Message's: it links to the `tenant_api.call` of the call that created the Message, so a replay can be followed back to it. It has no link for a Message stored without trace context. |
 | `attempt` | herald-dispatcher | `store_deliveries`, `replay_delivery` | may | | One Attempt, a child of the span that stored its Delivery, or of the one that replayed it for an Attempt of a replay, however much later and on whichever dispatcher it runs. A Delivery stored before Deliveries kept their trace context starts a trace of its own for each Attempt of its original schedule. |
+| `retention.ingest` | herald-api | | always | | One retention round in herald-api ([R-138](observability.md#r-138--implemented)): it deletes Messages of many Tenants and traces, so it starts a trace of its own. |
+| `retention.unsent_message` | herald-api | `retention.ingest` | never | | One Message a retention round deleted before it was handed off ([R-139](observability.md#r-139--implemented)), so a Message that was never delivered isn't deleted silently. A child of its round, not of the Message's trace, since it is the round's work. |
+| `retention.delivery` | herald-dispatcher | | always | | One retention round in a dispatcher ([R-138](observability.md#r-138--implemented)), a trace of its own as `retention.ingest` is. |
 
 ## Attributes
 
@@ -39,6 +42,9 @@ Every value is text in the store, where checks and people read it ([ADR 0006](..
 | `herald.lateness_ms` | int | never | How long after its Delivery fell due an Attempt started, in milliseconds, so a query sees Attempts that start late. |
 | `herald.batch_size` | int | never | How many Messages the Batch holds, so handoff and storing are read against Batch size. |
 | `herald.delivery_count` | int | never | How many Deliveries the Message has, its fan-out, so handoff and storing are read against it. |
+| `herald.deleted_messages` | int | never | How many Messages a retention round deleted, so a query sees retention keeping up, or stalled. |
+| `herald.deleted_deliveries` | int | never | How many Deliveries a retention round deleted, the bulk of what it frees. |
+| `herald.deleted_attempts` | int | never | How many Attempts a dispatcher's retention round deleted. |
 | `herald.error` | string | allowed | Why the work failed, or empty if it didn't, so a failure is read from its span. On an Attempt it never holds the Endpoint's URL ([R-82](observability.md#r-82--implemented)). |
 
 ## Attributes of each span
@@ -55,6 +61,9 @@ A span carries exactly these attributes.
 | `read_attempts` | `herald.tenant_id`, `herald.delivery_id`, `herald.outcome`, `herald.error` | All a dispatcher knows of a request for a Delivery's Attempts. |
 | `replay_delivery` | `herald.tenant_id`, `herald.delivery_id`, `herald.replay`, `herald.outcome`, `herald.error` | All a dispatcher knows of a request to replay a Delivery. |
 | `attempt` | `herald.tenant_id`, `herald.application_id`, `herald.endpoint_id`, `herald.message_id`, `herald.delivery_id`, `herald.replay`, `herald.attempt`, `herald.outcome`, `herald.status_code`, `herald.latency_ms`, `herald.lateness_ms`, `herald.error` | All a worker knows of an Attempt, its Delivery and its Message. |
+| `retention.ingest` | `herald.deleted_messages`, `herald.deleted_deliveries`, `herald.outcome`, `herald.error` | All a round knows: what it deleted. Its Messages are of many Tenants, so it carries none of their IDs. |
+| `retention.unsent_message` | `herald.tenant_id`, `herald.application_id`, `herald.message_id`, `herald.delivery_count`, `herald.outcome`, `herald.error` | All herald-api knows of a Message it deleted before handoff. |
+| `retention.delivery` | `herald.deleted_messages`, `herald.deleted_deliveries`, `herald.deleted_attempts`, `herald.outcome`, `herald.error` | All a dispatcher's round knows: what it deleted. |
 
 ## Outcomes
 
@@ -100,3 +109,9 @@ The values `herald.outcome` takes on each span.
 | `attempt` | `failed` | The Delivery's state after the Attempt: its retry schedule ran out. |
 | `attempt` | `cut_off` | Shutdown cut the Attempt off, and it isn't counted. |
 | `attempt` | `not_recorded` | The Attempt couldn't be recorded, and the error says why. |
+| `retention.ingest` | `deleted` | The round deleted every Message older than `retention` it found, none if there was none. |
+| `retention.ingest` | `failed` | The round failed, and the error says why. Its counts are what it deleted before. |
+| `retention.unsent_message` | `deleted_in_outbox` | The Message was deleted while it waited in the Outbox. |
+| `retention.unsent_message` | `deleted_parked` | The Message was deleted while Parked, and the error is the one it was Parked with. |
+| `retention.delivery` | `deleted` | As for `retention.ingest`. |
+| `retention.delivery` | `failed` | As for `retention.ingest`. |

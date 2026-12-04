@@ -238,11 +238,21 @@ Unlike R-11, when Herald can't tell whether an Attempt was made and recorded, be
 
 Why: delivery is at-least-once ([ADR 0001](../docs/adr/0001-at-least-once-delivery.md)). Repeating an Attempt that may have happened is how Herald avoids losing one that didn't.
 
-### R-18 · planned
+### R-18 · implemented
 
-Herald MUST delete each Delivery, with its Attempts, once it is older than `retention`.
+Herald MUST delete each Message, with its Deliveries and their Attempts, once the Message is older than `retention`, counted from when it was accepted, and within `retention-lag` of that. It MUST do so whether the Message was handed off, is still in the Outbox, or is Parked. A replay MUST NOT extend it.
 
-Why: storage grows with every Delivery, so history has to end; `retention` says when.
+Why: storage grows with every Message, and the payload is stored with it in both services' schemas, so history has to end; `retention` says when. Nothing justifies keeping the Message longer than its Deliveries: once they are gone it can't be replayed, the Idempotency-Key that refers to it lapses after `idempotency-window`, and the Tenant keeps its own record of what it sent. One clock, from acceptance, holds for both services, so neither keeps what the other has deleted for longer than `retention-lag`. A replay doesn't extend it, which is why one too close to the end is refused (R-136). A Message deleted before it was handed off leaves a span and a log line (R-139), so it isn't deleted silently (decided in #171).
+
+| Message | Age | herald-api keeps | The dispatchers keep |
+|---|---|---|---|
+| handed off | `retention` less 1 s | the Message and its Deliveries | the Message, its Deliveries and their Attempts |
+| handed off | `retention` plus `retention-lag` | nothing | nothing |
+| in the Outbox | `retention` less 1 s | the Message and its Deliveries | nothing, as before |
+| in the Outbox | `retention` plus `retention-lag` | nothing | nothing |
+| Parked | `retention` less 1 s | the Message and its Deliveries | nothing, as before |
+| Parked | `retention` plus `retention-lag` | nothing | nothing |
+| handed off, a Delivery replayed when the Message was 2 days old | `retention` plus `retention-lag` | nothing | nothing |
 
 ## Isolation
 

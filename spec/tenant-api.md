@@ -530,6 +530,20 @@ Why: a replay too close to the end of `retention` couldn't finish its schedule b
 | `failed` | `retention` less 25 h before | replayed |
 | `failed` | `retention` less 24 h before | `FAILED_PRECONDITION` / `422` |
 
+### R-137 · implemented
+
+Unlike R-120, R-123, R-126, R-127 and R-136, once a Message is older than `retention`, counted from when it was accepted, the Tenant API MUST answer for it, its Deliveries and their Attempts as for ones that don't exist, whether or not Herald has deleted them yet.
+
+Why: each service deletes from its own schema on its own rounds (R-18), so for up to `retention-lag` one may still hold a Message the other has deleted. Answering by the Message's age gives a Tenant one answer whichever side has got to it, and the same answer before and after deletion (decided in #171). A replay too close to the end of `retention` is refused by R-136; past it, there is nothing left to replay.
+
+| Call, for a Message of the Tenant's accepted | `retention` less 1 s before | `retention` plus 1 s before, not yet deleted |
+|---|---|---|
+| get Message | the Message | `NOT_FOUND` / `404` |
+| list Messages of its Application | lists it | leaves it out |
+| list its Deliveries | its Deliveries | `NOT_FOUND` / `404` |
+| list one Delivery's Attempts | its Attempts | `NOT_FOUND` / `404` |
+| replay one of its Deliveries | `FAILED_PRECONDITION` / `422` (R-136) | `NOT_FOUND` / `404` |
+
 ### R-134 · implemented
 
 When no dispatcher answers a replay call within `read-timeout`, or one answers that it couldn't replay, the call MUST fail with `UNAVAILABLE` / `503`, and the Delivery MUST NOT be replayed unless a dispatcher did replay it.
