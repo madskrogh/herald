@@ -224,7 +224,7 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 	// Each replica runs retention rounds; one Message is deleted by one of
 	// them, and the others skip it. A round in progress at shutdown is
 	// rolled back, and the next one deletes what it didn't.
-	rounds := retention.NewDeliveryRound(store, retention.Config{TracerProvider: tp}, logger)
+	rounds := retention.NewDeliveryRounds(store, retention.Config{TracerProvider: tp}, logger)
 	roundsDone := make(chan struct{})
 	go func() {
 		defer close(roundsDone)

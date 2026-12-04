@@ -58,7 +58,7 @@ func TestRunRoundsAtStartAndHourly(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				store := &recordingStore{err: tt.err, takes: tt.takes}
-				round := retention.NewIngestRound(store, retention.Config{}, slog.New(slog.DiscardHandler))
+				round := retention.NewIngestRounds(store, retention.Config{}, slog.New(slog.DiscardHandler))
 				ctx, cancel := context.WithCancel(t.Context())
 				start := time.Now()
 				done := make(chan struct{})
@@ -88,7 +88,7 @@ func TestRunLogsARoundCutOffByShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var logs bytes.Buffer
 		store := &recordingStore{err: context.Canceled, takes: time.Minute}
-		round := retention.NewIngestRound(store, retention.Config{}, slog.New(slog.NewJSONHandler(&logs, nil)))
+		round := retention.NewIngestRounds(store, retention.Config{}, slog.New(slog.NewJSONHandler(&logs, nil)))
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {

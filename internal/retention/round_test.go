@@ -80,7 +80,7 @@ func TestIngestRoundDeletesMessagesOlderThanRetention(t *testing.T) {
 		t.Fatalf("HandOff: %v", err)
 	}
 	var logs bytes.Buffer
-	round := retention.NewIngestRound(e.ingest, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.NewJSONHandler(&logs, nil)))
+	round := retention.NewIngestRounds(e.ingest, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.NewJSONHandler(&logs, nil)))
 
 	deleted, err := round.RunOnce(t.Context(), accepted.Add(retentionPeriod-time.Second))
 	if err != nil {
@@ -166,7 +166,7 @@ func TestIngestRoundDeletesMoreThanOneGo(t *testing.T) {
 	for range 5 {
 		app.message(t)
 	}
-	round := retention.NewIngestRound(e.ingest, retention.Config{TracerProvider: e.spans.Provider, MaxMessages: 2}, slog.New(slog.DiscardHandler))
+	round := retention.NewIngestRounds(e.ingest, retention.Config{TracerProvider: e.spans.Provider, MaxMessages: 2}, slog.New(slog.DiscardHandler))
 
 	deleted, err := round.RunOnce(t.Context(), accepted.Add(retentionPeriod+time.Second))
 	if err != nil {
@@ -213,7 +213,7 @@ func TestDeliveryRoundDeletesMessagesOlderThanRetention(t *testing.T) {
 	if _, err := e.delivery.Replay(t.Context(), app.tenantID, replayed.ID, replayed.Endpoint.SigningSecrets, "", accepted.Add(2*24*time.Hour)); err != nil {
 		t.Fatalf("Replay: %v", err)
 	}
-	round := retention.NewDeliveryRound(e.delivery, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.DiscardHandler))
+	round := retention.NewDeliveryRounds(e.delivery, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.DiscardHandler))
 
 	deleted, err := round.RunOnce(t.Context(), accepted.Add(retentionPeriod-time.Second))
 	if err != nil {
@@ -281,7 +281,7 @@ func TestDeliveryRoundCountsFromStorageWithoutAcceptance(t *testing.T) {
 			},
 		}},
 	}}})
-	round := retention.NewDeliveryRound(e.delivery, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.DiscardHandler))
+	round := retention.NewDeliveryRounds(e.delivery, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.DiscardHandler))
 
 	for _, tt := range []struct {
 		name string
@@ -310,13 +310,13 @@ func TestFailedRoundLeavesAFailedSpan(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		span  string
-		round func(*env) *retention.Round
+		round func(*env) *retention.Rounds
 	}{
-		{"retention.ingest", func(e *env) *retention.Round {
-			return retention.NewIngestRound(e.ingest, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.DiscardHandler))
+		{"retention.ingest", func(e *env) *retention.Rounds {
+			return retention.NewIngestRounds(e.ingest, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.DiscardHandler))
 		}},
-		{"retention.delivery", func(e *env) *retention.Round {
-			return retention.NewDeliveryRound(e.delivery, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.DiscardHandler))
+		{"retention.delivery", func(e *env) *retention.Rounds {
+			return retention.NewDeliveryRounds(e.delivery, retention.Config{TracerProvider: e.spans.Provider}, slog.New(slog.DiscardHandler))
 		}},
 	} {
 		t.Run(tt.span, func(t *testing.T) {

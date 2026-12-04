@@ -34,7 +34,7 @@ type Store interface {
 	DeleteMessagesOlderThanRetention(ctx context.Context, now time.Time, limit int) (Deleted, error)
 }
 
-// Config configures a Round.
+// Config configures Rounds.
 type Config struct {
 	// TracerProvider makes the spans of each round, or nil for none.
 	TracerProvider trace.TracerProvider
@@ -44,8 +44,9 @@ type Config struct {
 	MaxMessages int
 }
 
-// Round deletes the Messages older than retention from one service's schema.
-type Round struct {
+// Rounds runs the rounds that delete the Messages older than retention from
+// one service's schema.
+type Rounds struct {
 	store  Store
 	cfg    Config
 	tracer trace.Tracer
@@ -56,26 +57,26 @@ type Round struct {
 	attempts bool
 }
 
-// NewIngestRound returns a Round of herald-api's, which deletes from the
+// NewIngestRounds returns herald-api's Rounds, which delete from the
 // ingest schema through store.
-func NewIngestRound(store Store, cfg Config, logger *slog.Logger) *Round {
-	return newRound(store, cfg, logger, telemetry.SpanRetentionIngest, false)
+func NewIngestRounds(store Store, cfg Config, logger *slog.Logger) *Rounds {
+	return newRounds(store, cfg, logger, telemetry.SpanRetentionIngest, false)
 }
 
-// NewDeliveryRound returns a Round of a dispatcher's, which deletes from the
+// NewDeliveryRounds returns a dispatcher's Rounds, which delete from the
 // delivery schema through store.
-func NewDeliveryRound(store Store, cfg Config, logger *slog.Logger) *Round {
-	return newRound(store, cfg, logger, telemetry.SpanRetentionDelivery, true)
+func NewDeliveryRounds(store Store, cfg Config, logger *slog.Logger) *Rounds {
+	return newRounds(store, cfg, logger, telemetry.SpanRetentionDelivery, true)
 }
 
-func newRound(store Store, cfg Config, logger *slog.Logger, span string, attempts bool) *Round {
+func newRounds(store Store, cfg Config, logger *slog.Logger, span string, attempts bool) *Rounds {
 	if cfg.MaxMessages == 0 {
 		cfg.MaxMessages = defaultMaxMessages
 	}
 	if cfg.TracerProvider == nil {
 		cfg.TracerProvider = noop.NewTracerProvider()
 	}
-	return &Round{
+	return &Rounds{
 		store:    store,
 		cfg:      cfg,
 		tracer:   cfg.TracerProvider.Tracer(tracerName),
@@ -88,7 +89,7 @@ func newRound(store Store, cfg Config, logger *slog.Logger, span string, attempt
 // Run runs a round at once, and then one every interval from the start of
 // the one before, until ctx is cancelled. A round that fails, shutdown
 // included, is logged, and the next one tries again.
-func (r *Round) Run(ctx context.Context) {
+func (r *Rounds) Run(ctx context.Context) {
 	for {
 		start := time.Now()
 		_, err := r.RunOnce(ctx, start)
@@ -110,7 +111,7 @@ func (r *Round) Run(ctx context.Context) {
 // than retention at now, MaxMessages at a time, and returns what it deleted.
 // Each Message it deleted before it was handed off gets a span and a log
 // line (R-139). On an error, what it returns is what it deleted before.
-func (r *Round) RunOnce(ctx context.Context, now time.Time) (Deleted, error) {
+func (r *Rounds) RunOnce(ctx context.Context, now time.Time) (Deleted, error) {
 	ctx, span := r.tracer.Start(ctx, r.span, trace.WithNewRoot())
 	var total Deleted
 	var err error
@@ -149,7 +150,7 @@ func (r *Round) RunOnce(ctx context.Context, now time.Time) (Deleted, error) {
 
 // unsent leaves the span and the log line of m, which the round deleted
 // before it was handed off.
-func (r *Round) unsent(ctx context.Context, m UnsentMessage) {
+func (r *Rounds) unsent(ctx context.Context, m UnsentMessage) {
 	outcome := telemetry.OutcomeDeletedInOutbox
 	var err error
 	if m.Parked {
