@@ -1,8 +1,8 @@
 -- name: InsertMessage :batchexec
--- A Message sent again, after a lost reply, is already stored and left as it
--- is.
-INSERT INTO delivery.messages (id, tenant_id, application_id, event_type, payload)
-VALUES (@id, @tenant_id, sqlc.narg(application_id), @event_type, @payload)
+-- Stores the Message at @now. A Message sent again, after a lost reply, is
+-- already stored and left as it is.
+INSERT INTO delivery.messages (id, tenant_id, application_id, event_type, payload, accepted_at, created_at)
+VALUES (@id, @tenant_id, sqlc.narg(application_id), @event_type, @payload, sqlc.narg(accepted_at), @now)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: InsertDelivery :batchexec
@@ -179,3 +179,48 @@ FROM delivery.messages m
 WHERE d.id = @id AND m.id = d.message_id AND m.tenant_id = @tenant_id
   AND d.state IN ('succeeded', 'failed')
 RETURNING d.replay;
+
+-- name: LockMessagesAcceptedBefore :many
+-- Locks up to @max_messages of the Messages accepted before @before, oldest
+-- first, for a retention round's transaction (R-18), and returns their IDs. A
+-- Message stored before Batches carried when it was accepted counts from when
+-- it was stored. A Message another transaction holds is skipped rather than
+-- waited for: a later round deletes it.
+SELECT id FROM delivery.messages
+WHERE coalesce(accepted_at, created_at) < @before::timestamptz
+ORDER BY coalesce(accepted_at, created_at)
+LIMIT @max_messages::integer
+FOR UPDATE SKIP LOCKED;
+
+-- name: LockMessageDeliveries :exec
+-- Locks the Deliveries of the Messages, waiting for a worker that is
+-- recording an Attempt for one of them. Once they are locked, no Attempt can
+-- be added to them, so the statement that deletes them next sees them all.
+SELECT id FROM delivery.deliveries
+WHERE message_id = ANY(@message_ids::uuid[])
+FOR UPDATE;
+
+-- name: DeleteMessages :one
+-- Deletes the Messages, which the transaction has locked with their
+-- Deliveries, with their Deliveries and their Attempts, and counts each.
+-- Every row goes in the same statement, whose foreign-key checks run at its
+-- end.
+WITH deleted_attempts AS (
+    DELETE FROM delivery.attempts a
+    USING delivery.deliveries d
+    WHERE a.delivery_id = d.id AND d.message_id = ANY(@message_ids::uuid[])
+    RETURNING 1
+),
+deleted_deliveries AS (
+    DELETE FROM delivery.deliveries d
+    WHERE d.message_id = ANY(@message_ids::uuid[])
+    RETURNING 1
+),
+deleted_messages AS (
+    DELETE FROM delivery.messages m
+    WHERE m.id = ANY(@message_ids::uuid[])
+    RETURNING 1
+)
+SELECT (SELECT count(*) FROM deleted_messages)::integer AS messages,
+       (SELECT count(*) FROM deleted_deliveries)::integer AS deliveries,
+       (SELECT count(*) FROM deleted_attempts)::integer AS attempts;

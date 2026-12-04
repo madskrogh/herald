@@ -137,7 +137,7 @@ func TestReplayRefusesAMessageTooCloseToRetention(t *testing.T) {
 		{"a minute less than 25 hours left", 30*24*time.Hour - 25*time.Hour + time.Minute, codes.FailedPrecondition},
 		{"24 hours of retention left", 30*24*time.Hour - 24*time.Hour, codes.FailedPrecondition},
 		{"29 days old", 29 * 24 * time.Hour, codes.FailedPrecondition},
-		{"31 days old", 31 * 24 * time.Hour, codes.FailedPrecondition},
+		{"31 days old, past retention", 31 * 24 * time.Hour, codes.NotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -151,6 +151,9 @@ func TestReplayRefusesAMessageTooCloseToRetention(t *testing.T) {
 
 			if code := transports[0].invoke(t, a, "Bearer "+key, replayDelivery(deliveryID), nil); code != tt.want {
 				t.Errorf("replay of a Delivery whose Message is %s old: code = %s, want %s", tt.age, code, tt.want)
+			}
+			if tt.want == codes.NotFound {
+				return // Gone (R-137): there is nothing left to list.
 			}
 			// A refused replay changes nothing: the Delivery stays failed.
 			var listed tenantv1.ListDeliveriesResponse

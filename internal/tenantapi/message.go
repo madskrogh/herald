@@ -19,6 +19,9 @@ import (
 type messageServer struct {
 	tenantv1.UnimplementedMessageServiceServer
 	store *ingest.Store
+	// now tells the current time: when a Message is accepted, and which
+	// Messages are older than retention (R-137).
+	now func() time.Time
 }
 
 func (s *messageServer) CreateMessage(ctx context.Context, req *tenantv1.CreateMessageRequest) (*tenantv1.CreateMessageResponse, error) {
@@ -44,7 +47,7 @@ func (s *messageServer) CreateMessage(ctx context.Context, req *tenantv1.CreateM
 		Payload:        []byte(req.GetPayload()),
 		IdempotencyKey: key,
 		TraceParent:    telemetry.TraceParent(ctx),
-	}, time.Now())
+	}, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +59,7 @@ func (s *messageServer) GetMessage(ctx context.Context, req *tenantv1.GetMessage
 	if err != nil {
 		return nil, err
 	}
-	msg, err := s.store.Message(ctx, tenantID(ctx), id)
+	msg, err := s.store.Message(ctx, tenantID(ctx), id, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +83,7 @@ func (s *messageServer) ListMessages(ctx context.Context, req *tenantv1.ListMess
 		// The first page: every ID is below the maximum.
 		before = uuid.Max()
 	}
-	messages, err := s.store.ListMessages(ctx, tenantID(ctx), applicationID, before, p.fetch())
+	messages, err := s.store.ListMessages(ctx, tenantID(ctx), applicationID, before, p.fetch(), s.now())
 	if err != nil {
 		return nil, err
 	}

@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	handoffv1 "github.com/madskrogh/herald/internal/gen/herald/handoff/v1"
 	"github.com/madskrogh/herald/internal/ingest"
@@ -317,6 +318,7 @@ func toProto(m ingest.OutboxMessage) *handoffv1.Message {
 		ApplicationId: m.ApplicationID.String(),
 		EventType:     m.EventType,
 		Payload:       m.Payload,
+		AcceptedAt:    timestamppb.New(m.AcceptedAt),
 	}
 	for _, d := range m.Deliveries {
 		secrets := make([]*handoffv1.SigningSecret, len(d.SigningSecrets))

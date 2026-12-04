@@ -14,13 +14,18 @@ import (
 )
 
 const claimOutbox = `-- name: ClaimOutbox :many
-SELECT id, tenant_id, application_id, event_type, payload, coalesce(traceparent, '')::text AS traceparent
+SELECT id, tenant_id, application_id, event_type, payload, coalesce(traceparent, '')::text AS traceparent, created_at
 FROM ingest.messages
-WHERE handed_off_at IS NULL AND parked_at IS NULL
+WHERE handed_off_at IS NULL AND parked_at IS NULL AND created_at >= $1
 ORDER BY id
-LIMIT $1
+LIMIT $2
 FOR UPDATE SKIP LOCKED
 `
+
+type ClaimOutboxParams struct {
+	KeptSince   time.Time
+	MaxMessages int32
+}
 
 type ClaimOutboxRow struct {
 	ID            uuid.UUID
@@ -29,14 +34,17 @@ type ClaimOutboxRow struct {
 	EventType     string
 	Payload       []byte
 	Traceparent   string
+	CreatedAt     time.Time
 }
 
 // Claims up to @max_messages of the Messages waiting in the outbox, oldest
 // first, for the relay's transaction. Rows another relay has claimed are
 // skipped rather than waited for, so concurrent relays claim different
-// Messages. Parked Messages are not in the outbox.
-func (q *Queries) ClaimOutbox(ctx context.Context, maxMessages int32) ([]ClaimOutboxRow, error) {
-	rows, err := q.db.Query(ctx, claimOutbox, maxMessages)
+// Messages. Parked Messages are not in the outbox. A Message accepted before
+// @kept_since is older than retention: it is left for a retention round to
+// delete, not handed off (R-18).
+func (q *Queries) ClaimOutbox(ctx context.Context, arg ClaimOutboxParams) ([]ClaimOutboxRow, error) {
+	rows, err := q.db.Query(ctx, claimOutbox, arg.KeptSince, arg.MaxMessages)
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +59,7 @@ func (q *Queries) ClaimOutbox(ctx context.Context, maxMessages int32) ([]ClaimOu
 			&i.EventType,
 			&i.Payload,
 			&i.Traceparent,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -272,6 +281,103 @@ func (q *Queries) CreateTenant(ctx context.Context, name string) (IngestTenant, 
 	return i, err
 }
 
+const deleteMessagesAcceptedBefore = `-- name: DeleteMessagesAcceptedBefore :many
+WITH expired AS (
+    SELECT id FROM ingest.messages
+    WHERE created_at < $1::timestamptz
+    ORDER BY created_at
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED
+),
+deleted_deliveries AS (
+    DELETE FROM ingest.deliveries d
+    USING expired e
+    WHERE d.message_id = e.id
+    RETURNING d.message_id
+)
+DELETE FROM ingest.messages m
+USING expired e
+WHERE m.id = e.id
+RETURNING m.id, m.tenant_id, m.application_id,
+          (m.handed_off_at IS NOT NULL)::boolean AS handed_off,
+          (m.parked_at IS NOT NULL)::boolean AS parked,
+          coalesce(m.park_error, '')::text AS park_error,
+          (SELECT count(*) FROM deleted_deliveries dd WHERE dd.message_id = m.id)::integer AS delivery_count
+`
+
+type DeleteMessagesAcceptedBeforeParams struct {
+	Before      time.Time
+	MaxMessages int32
+}
+
+type DeleteMessagesAcceptedBeforeRow struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	ApplicationID uuid.UUID
+	HandedOff     bool
+	Parked        bool
+	ParkError     string
+	DeliveryCount int32
+}
+
+// Deletes up to @max_messages of the Messages accepted before @before, oldest
+// first, with their Deliveries (R-18), and returns each with how many
+// Deliveries it had and where it was. Rows another transaction holds, such
+// as a relay's claim, are skipped rather than waited for: a later round
+// deletes them. The Deliveries go in the same statement, whose foreign-key
+// checks run at its end.
+func (q *Queries) DeleteMessagesAcceptedBefore(ctx context.Context, arg DeleteMessagesAcceptedBeforeParams) ([]DeleteMessagesAcceptedBeforeRow, error) {
+	rows, err := q.db.Query(ctx, deleteMessagesAcceptedBefore, arg.Before, arg.MaxMessages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteMessagesAcceptedBeforeRow
+	for rows.Next() {
+		var i DeleteMessagesAcceptedBeforeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ApplicationID,
+			&i.HandedOff,
+			&i.Parked,
+			&i.ParkError,
+			&i.DeliveryCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deliveryOfTenant = `-- name: DeliveryOfTenant :one
+SELECT EXISTS (
+    SELECT 1
+    FROM ingest.deliveries d
+    JOIN ingest.messages m ON m.id = d.message_id
+    WHERE d.id = $1 AND m.tenant_id = $2 AND m.created_at >= $3
+)::boolean AS found
+`
+
+type DeliveryOfTenantParams struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	KeptSince time.Time
+}
+
+// Whether the Delivery exists and its Message is the Tenant's, accepted at
+// or after @kept_since, as GetMessage says.
+func (q *Queries) DeliveryOfTenant(ctx context.Context, arg DeliveryOfTenantParams) (bool, error) {
+	row := q.db.QueryRow(ctx, deliveryOfTenant, arg.ID, arg.TenantID, arg.KeptSince)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const getApplication = `-- name: GetApplication :one
 SELECT id, tenant_id, name, created_at
 FROM ingest.applications
@@ -303,12 +409,13 @@ SELECT d.id, d.message_id, d.endpoint_id, m.created_at AS message_created_at,
         WHERE s.endpoint_id = d.endpoint_id)::bytea[] AS signing_secrets
 FROM ingest.deliveries d
 JOIN ingest.messages m ON m.id = d.message_id
-WHERE d.id = $1 AND m.tenant_id = $2
+WHERE d.id = $1 AND m.tenant_id = $2 AND m.created_at >= $3
 `
 
 type GetDeliveryForReplayParams struct {
-	ID       uuid.UUID
-	TenantID uuid.UUID
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	KeptSince time.Time
 }
 
 type GetDeliveryForReplayRow struct {
@@ -322,9 +429,10 @@ type GetDeliveryForReplayRow struct {
 
 // The Tenant's Delivery with what a replay needs: when its Message was
 // accepted, the trace context it was accepted under, and its Endpoint's
-// signing secrets, oldest first. Every Delivery has at least one.
+// signing secrets, oldest first. Every Delivery has at least one. A Delivery
+// whose Message was accepted before @kept_since is gone, as GetMessage says.
 func (q *Queries) GetDeliveryForReplay(ctx context.Context, arg GetDeliveryForReplayParams) (GetDeliveryForReplayRow, error) {
-	row := q.db.QueryRow(ctx, getDeliveryForReplay, arg.ID, arg.TenantID)
+	row := q.db.QueryRow(ctx, getDeliveryForReplay, arg.ID, arg.TenantID, arg.KeptSince)
 	var i GetDeliveryForReplayRow
 	err := row.Scan(
 		&i.ID,
@@ -366,12 +474,13 @@ func (q *Queries) GetEndpoint(ctx context.Context, arg GetEndpointParams) (Inges
 const getMessage = `-- name: GetMessage :one
 SELECT id, tenant_id, application_id, event_type, payload, created_at, handed_off_at, parked_at
 FROM ingest.messages
-WHERE tenant_id = $1 AND id = $2
+WHERE tenant_id = $1 AND id = $2 AND created_at >= $3
 `
 
 type GetMessageParams struct {
-	TenantID uuid.UUID
-	ID       uuid.UUID
+	TenantID  uuid.UUID
+	ID        uuid.UUID
+	KeptSince time.Time
 }
 
 type GetMessageRow struct {
@@ -385,9 +494,11 @@ type GetMessageRow struct {
 	ParkedAt      pgtype.Timestamptz
 }
 
-// The Message as the Tenant API shows it: never its park_error (R-122).
+// The Message as the Tenant API shows it: never its park_error (R-122). A
+// Message accepted before @kept_since is older than retention, and gone
+// whether or not it has been deleted yet (R-137).
 func (q *Queries) GetMessage(ctx context.Context, arg GetMessageParams) (GetMessageRow, error) {
-	row := q.db.QueryRow(ctx, getMessage, arg.TenantID, arg.ID)
+	row := q.db.QueryRow(ctx, getMessage, arg.TenantID, arg.ID, arg.KeptSince)
 	var i GetMessageRow
 	err := row.Scan(
 		&i.ID,
@@ -612,14 +723,16 @@ const listMessages = `-- name: ListMessages :many
 SELECT id, tenant_id, application_id, event_type, created_at, handed_off_at, parked_at
 FROM ingest.messages
 WHERE tenant_id = $1 AND application_id = $2 AND id < $3
+  AND created_at >= $4
 ORDER BY id DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListMessagesParams struct {
 	TenantID      uuid.UUID
 	ApplicationID uuid.UUID
 	Before        uuid.UUID
+	KeptSince     time.Time
 	MaxResults    int32
 }
 
@@ -635,12 +748,14 @@ type ListMessagesRow struct {
 
 // A page of the Messages of the Tenant's Application, newest first: those
 // before the ID @before, in descending ID order. The columns of GetMessage
-// but the payload, which a list leaves out (R-125).
+// but the payload, which a list leaves out (R-125). Messages accepted before
+// @kept_since are left out, as GetMessage leaves them out.
 func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]ListMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listMessages,
 		arg.TenantID,
 		arg.ApplicationID,
 		arg.Before,
+		arg.KeptSince,
 		arg.MaxResults,
 	)
 	if err != nil {

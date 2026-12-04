@@ -140,6 +140,36 @@ Why: a replay can come weeks after its Message, and joining the Message's trace 
 | `attempt`, first of the replay | herald-dispatcher | `replay_delivery` | | 1 |
 | `attempt`, of the original schedule | herald-dispatcher | `store_deliveries` | | 0 |
 
+### R-138 · implemented
+
+Each service MUST run a retention round when it starts, and one `retention-interval` after the start of each. Each retention round MUST have a span that starts a trace of its own: `retention.ingest` from herald-api and `retention.delivery` from a dispatcher, with how many Messages, Deliveries and, from a dispatcher, Attempts the round deleted. A round that fails MUST still have its span, with outcome `failed`, the counts it deleted before it failed, and its error, and MUST log a warning line with `msg` `retention round failed` and its `error`.
+
+Why: rounds bound storage (R-18), and nothing else shows them working. Each replica runs its own rounds, and a Message one has locked is skipped by the others, so replicas never wait on each other. A round's counts and duration show retention keeping up, and a stalled job shows as rounds that delete nothing for days while Messages age past `retention`. A round holds Messages of many Tenants and traces, so it carries none of their IDs and is a trace of its own (decided in #171).
+
+| Round | Span | Parent | Counts |
+|---|---|---|---|
+| herald-api deletes 2 Messages with 3 Deliveries | `retention.ingest` | none | `herald.deleted_messages=2`, `herald.deleted_deliveries=3` |
+| a dispatcher deletes 2 Messages with 3 Deliveries and 7 Attempts | `retention.delivery` | none | `herald.deleted_messages=2`, `herald.deleted_deliveries=3`, `herald.deleted_attempts=7` |
+| herald-api finds nothing older than `retention` | `retention.ingest` | none | `herald.deleted_messages=0`, `herald.deleted_deliveries=0` |
+
+### R-139 · implemented
+
+When herald-api deletes a Message that was never handed off (R-18), it MUST leave a `retention.unsent_message` span, a child of its round's `retention.ingest` span, with the Message's ID and Tenant's ID and the outcome `deleted_in_outbox` or `deleted_parked`, and for a Parked Message the error it was Parked with. It MUST log a warning line with `msg` `message deleted before handoff` and the same fields.
+
+Why: a Message deleted before handoff was never delivered, and its Tenant may not know. The span and the log line make that visible to an operator, who can tell an Outbox that stopped moving from a Message a dispatcher rejected by the outcome, and read why from the error (decided in #171).
+
+| Message, older than `retention` | `herald.outcome` | `herald.error` | Log line fields |
+|---|---|---|---|
+| in the Outbox | `deleted_in_outbox` | (empty) | `message_id`, `tenant_id`, `outcome` |
+| Parked with `payload is not valid` | `deleted_parked` | `payload is not valid` | `message_id`, `tenant_id`, `outcome`, `error` |
+| handed off | no span | | no line |
+
+### R-140 · planned
+
+When Herald deletes a Message (R-18), it MUST NOT delete the Message's spans, and the span store MUST NOT expire spans by their age.
+
+Why: spans stay useful after Postgres has deleted a Message: they still say whether it was handed off, and each Attempt's status code, timing and error. They hold no payload or Endpoint URL ([R-82](#r-82--implemented)), so keeping them keeps nothing a Tenant sent (decided in #171). Planned, because nothing checks the span store's configuration yet.
+
 ### R-54 · implemented
 
 When `HERALD_OTLP_URL` is set, each service MUST export its spans over OTLP/HTTP to it. When it isn't, each service MUST export nothing, and still store each Message's and Delivery's trace context.
@@ -178,6 +208,8 @@ Why: an error on a span is what a developer looking for a problem searches for. 
 | `handoff`, `handoff.batch` | `failed` | NATS, Postgres or a dispatcher failed, such as in a fault [latency.md](latency.md) names |
 | `store_deliveries` | `failed` | as for `handoff`, or the dispatcher rejected the Batch for what it holds (R-59) |
 | `handoff` | `parked` | a dispatcher rejected the Message alone, or it is too large to hand off (R-59) |
+| `retention.ingest`, `retention.delivery` | `failed` | Postgres failed |
+| `retention.unsent_message` | `deleted_parked` | the Message had been Parked (R-59), and the error is the one it was Parked with (R-139) |
 | `tenant_api.call` | the gRPC status code a requirement of [tenant-api.md](tenant-api.md) fails the call with | the call failed as that requirement says, such as `FailedPrecondition` for an Idempotency-Key used with another request (R-39) |
 | any | any | none: no error, and a status other than an error |
 

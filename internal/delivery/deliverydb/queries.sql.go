@@ -134,6 +134,45 @@ func (q *Queries) CountInFlight(ctx context.Context, arg CountInFlightParams) (i
 	return column_1, err
 }
 
+const deleteMessages = `-- name: DeleteMessages :one
+WITH deleted_attempts AS (
+    DELETE FROM delivery.attempts a
+    USING delivery.deliveries d
+    WHERE a.delivery_id = d.id AND d.message_id = ANY($1::uuid[])
+    RETURNING 1
+),
+deleted_deliveries AS (
+    DELETE FROM delivery.deliveries d
+    WHERE d.message_id = ANY($1::uuid[])
+    RETURNING 1
+),
+deleted_messages AS (
+    DELETE FROM delivery.messages m
+    WHERE m.id = ANY($1::uuid[])
+    RETURNING 1
+)
+SELECT (SELECT count(*) FROM deleted_messages)::integer AS messages,
+       (SELECT count(*) FROM deleted_deliveries)::integer AS deliveries,
+       (SELECT count(*) FROM deleted_attempts)::integer AS attempts
+`
+
+type DeleteMessagesRow struct {
+	Messages   int32
+	Deliveries int32
+	Attempts   int32
+}
+
+// Deletes the Messages, which the transaction has locked with their
+// Deliveries, with their Deliveries and their Attempts, and counts each.
+// Every row goes in the same statement, whose foreign-key checks run at its
+// end.
+func (q *Queries) DeleteMessages(ctx context.Context, messageIds []uuid.UUID) (DeleteMessagesRow, error) {
+	row := q.db.QueryRow(ctx, deleteMessages, messageIds)
+	var i DeleteMessagesRow
+	err := row.Scan(&i.Messages, &i.Deliveries, &i.Attempts)
+	return i, err
+}
+
 const deliveryOfTenant = `-- name: DeliveryOfTenant :one
 SELECT EXISTS (
     SELECT 1
@@ -531,6 +570,58 @@ func (q *Queries) ListMessageDeliveriesPage(ctx context.Context, arg ListMessage
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockMessageDeliveries = `-- name: LockMessageDeliveries :exec
+SELECT id FROM delivery.deliveries
+WHERE message_id = ANY($1::uuid[])
+FOR UPDATE
+`
+
+// Locks the Deliveries of the Messages, waiting for a worker that is
+// recording an Attempt for one of them. Once they are locked, no Attempt can
+// be added to them, so the statement that deletes them next sees them all.
+func (q *Queries) LockMessageDeliveries(ctx context.Context, messageIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockMessageDeliveries, messageIds)
+	return err
+}
+
+const lockMessagesAcceptedBefore = `-- name: LockMessagesAcceptedBefore :many
+SELECT id FROM delivery.messages
+WHERE coalesce(accepted_at, created_at) < $1::timestamptz
+ORDER BY coalesce(accepted_at, created_at)
+LIMIT $2::integer
+FOR UPDATE SKIP LOCKED
+`
+
+type LockMessagesAcceptedBeforeParams struct {
+	Before      time.Time
+	MaxMessages int32
+}
+
+// Locks up to @max_messages of the Messages accepted before @before, oldest
+// first, for a retention round's transaction (R-18), and returns their IDs. A
+// Message stored before Batches carried when it was accepted counts from when
+// it was stored. A Message another transaction holds is skipped rather than
+// waited for: a later round deletes it.
+func (q *Queries) LockMessagesAcceptedBefore(ctx context.Context, arg LockMessagesAcceptedBeforeParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockMessagesAcceptedBefore, arg.Before, arg.MaxMessages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

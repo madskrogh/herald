@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/madskrogh/herald/internal/ingest/ingestdb"
+	"github.com/madskrogh/herald/internal/retention"
 )
 
 // OutboxMessage is a Message waiting in the outbox, with everything the
@@ -25,6 +26,9 @@ type OutboxMessage struct {
 	// TraceParent is the trace context the Message was accepted under, as a
 	// W3C traceparent, or empty if it was stored without one.
 	TraceParent string
+	// AcceptedAt is when the Message was accepted, which retention counts
+	// from.
+	AcceptedAt time.Time
 }
 
 // OutboxDelivery is a Delivery waiting in the outbox, with a copy of its
@@ -79,7 +83,7 @@ func (s *Store) HandOff(ctx context.Context, limit int, now time.Time, send func
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		// limit is a small configured count, well within int32.
-		messages, err := claimOutbox(ctx, q, int32(limit))
+		messages, err := claimOutbox(ctx, q, int32(limit), now)
 		if err != nil || len(messages) == 0 {
 			return err
 		}
@@ -106,9 +110,10 @@ func (s *Store) HandOff(ctx context.Context, limit int, now time.Time, send func
 	return h, nil
 }
 
-// claimOutbox claims up to limit outbox Messages, with their Deliveries.
-func claimOutbox(ctx context.Context, q *ingestdb.Queries, limit int32) ([]OutboxMessage, error) {
-	rows, err := q.ClaimOutbox(ctx, limit)
+// claimOutbox claims up to limit outbox Messages, with their Deliveries,
+// leaving out those older than retention at now.
+func claimOutbox(ctx context.Context, q *ingestdb.Queries, limit int32, now time.Time) ([]OutboxMessage, error) {
+	rows, err := q.ClaimOutbox(ctx, ingestdb.ClaimOutboxParams{KeptSince: retention.Cutoff(now), MaxMessages: limit})
 	if err != nil {
 		return nil, fmt.Errorf("claim outbox: %w", err)
 	}
@@ -125,8 +130,8 @@ func claimOutbox(ctx context.Context, q *ingestdb.Queries, limit int32) ([]Outbo
 			ApplicationID: row.ApplicationID,
 			EventType:     row.EventType,
 			Payload:       row.Payload,
-
-			TraceParent: row.Traceparent,
+			TraceParent:   row.Traceparent,
+			AcceptedAt:    row.CreatedAt,
 		}
 		byID[row.ID] = &messages[i]
 		ids[i] = row.ID

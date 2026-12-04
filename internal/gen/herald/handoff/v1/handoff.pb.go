@@ -21,6 +21,7 @@ package handoffv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -104,7 +105,11 @@ type Message struct {
 	// holds Messages from many traces, so each carries its own rather than
 	// the Batch carrying one in a NATS header. Empty from a relay that
 	// predates it, and then the dispatcher starts a trace of its own.
-	Traceparent   string `protobuf:"bytes,7,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
+	Traceparent string `protobuf:"bytes,7,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
+	// When herald-api accepted the Message, which retention counts from on
+	// both sides of the handoff. Unset from a relay that predates it, and then
+	// the dispatcher counts from when it stored the Message.
+	AcceptedAt    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=accepted_at,json=acceptedAt,proto3" json:"accepted_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -186,6 +191,13 @@ func (x *Message) GetTraceparent() string {
 		return x.Traceparent
 	}
 	return ""
+}
+
+func (x *Message) GetAcceptedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AcceptedAt
+	}
+	return nil
 }
 
 // Delivery is the Message on its way to one Endpoint.
@@ -438,9 +450,9 @@ var File_herald_handoff_v1_handoff_proto protoreflect.FileDescriptor
 
 const file_herald_handoff_v1_handoff_proto_rawDesc = "" +
 	"\n" +
-	"\x1fherald/handoff/v1/handoff.proto\x12\x11herald.handoff.v1\"?\n" +
+	"\x1fherald/handoff/v1/handoff.proto\x12\x11herald.handoff.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"?\n" +
 	"\x05Batch\x126\n" +
-	"\bmessages\x18\x01 \x03(\v2\x1a.herald.handoff.v1.MessageR\bmessages\"\xf5\x01\n" +
+	"\bmessages\x18\x01 \x03(\v2\x1a.herald.handoff.v1.MessageR\bmessages\"\xb2\x02\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1d\n" +
@@ -451,7 +463,9 @@ const file_herald_handoff_v1_handoff_proto_rawDesc = "" +
 	"deliveries\x18\x05 \x03(\v2\x1b.herald.handoff.v1.DeliveryR\n" +
 	"deliveries\x12%\n" +
 	"\x0eapplication_id\x18\x06 \x01(\tR\rapplicationId\x12 \n" +
-	"\vtraceparent\x18\a \x01(\tR\vtraceparent\"S\n" +
+	"\vtraceparent\x18\a \x01(\tR\vtraceparent\x12;\n" +
+	"\vaccepted_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"acceptedAt\"S\n" +
 	"\bDelivery\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x127\n" +
 	"\bendpoint\x18\x02 \x01(\v2\x1b.herald.handoff.v1.EndpointR\bendpoint\"w\n" +
@@ -484,23 +498,25 @@ func file_herald_handoff_v1_handoff_proto_rawDescGZIP() []byte {
 
 var file_herald_handoff_v1_handoff_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_herald_handoff_v1_handoff_proto_goTypes = []any{
-	(*Batch)(nil),         // 0: herald.handoff.v1.Batch
-	(*Message)(nil),       // 1: herald.handoff.v1.Message
-	(*Delivery)(nil),      // 2: herald.handoff.v1.Delivery
-	(*Endpoint)(nil),      // 3: herald.handoff.v1.Endpoint
-	(*SigningSecret)(nil), // 4: herald.handoff.v1.SigningSecret
-	(*BatchReply)(nil),    // 5: herald.handoff.v1.BatchReply
+	(*Batch)(nil),                 // 0: herald.handoff.v1.Batch
+	(*Message)(nil),               // 1: herald.handoff.v1.Message
+	(*Delivery)(nil),              // 2: herald.handoff.v1.Delivery
+	(*Endpoint)(nil),              // 3: herald.handoff.v1.Endpoint
+	(*SigningSecret)(nil),         // 4: herald.handoff.v1.SigningSecret
+	(*BatchReply)(nil),            // 5: herald.handoff.v1.BatchReply
+	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
 }
 var file_herald_handoff_v1_handoff_proto_depIdxs = []int32{
 	1, // 0: herald.handoff.v1.Batch.messages:type_name -> herald.handoff.v1.Message
 	2, // 1: herald.handoff.v1.Message.deliveries:type_name -> herald.handoff.v1.Delivery
-	3, // 2: herald.handoff.v1.Delivery.endpoint:type_name -> herald.handoff.v1.Endpoint
-	4, // 3: herald.handoff.v1.Endpoint.signing_secrets:type_name -> herald.handoff.v1.SigningSecret
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	6, // 2: herald.handoff.v1.Message.accepted_at:type_name -> google.protobuf.Timestamp
+	3, // 3: herald.handoff.v1.Delivery.endpoint:type_name -> herald.handoff.v1.Endpoint
+	4, // 4: herald.handoff.v1.Endpoint.signing_secrets:type_name -> herald.handoff.v1.SigningSecret
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_herald_handoff_v1_handoff_proto_init() }

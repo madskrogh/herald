@@ -46,8 +46,9 @@ type Config struct {
 	// Replayer asks the dispatchers to replay a Delivery. With none, the
 	// replay call fails as when no dispatcher answers.
 	Replayer DeliveryReplayer
-	// Now tells the current time, or is nil for the system clock. The
-	// replay call uses it to tell how much of a Message's retention is left.
+	// Now tells the current time, or is nil for the system clock. It is when
+	// a Message is accepted, and tells how much of a Message's retention is
+	// left.
 	Now func() time.Time
 }
 
@@ -64,11 +65,11 @@ func NewGRPCServer(store *ingest.Store, kr *keyring.Keyring, cfg Config, logger 
 	))
 	tenantv1.RegisterApplicationServiceServer(srv, &applicationServer{store: store})
 	tenantv1.RegisterEndpointServiceServer(srv, &endpointServer{store: store, keyring: kr, allowHTTP: cfg.AllowHTTPEndpoints})
-	tenantv1.RegisterMessageServiceServer(srv, &messageServer{store: store})
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
 	}
+	tenantv1.RegisterMessageServiceServer(srv, &messageServer{store: store, now: now})
 	tenantv1.RegisterDeliveryServiceServer(srv, &deliveryServer{store: store, reader: cfg.Deliveries, replayer: cfg.Replayer, now: now})
 	return srv
 }

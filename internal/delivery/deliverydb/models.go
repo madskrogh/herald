@@ -45,4 +45,5 @@ type DeliveryMessage struct {
 	Payload       []byte
 	CreatedAt     time.Time
 	ApplicationID pgtype.UUID
+	AcceptedAt    pgtype.Timestamptz
 }

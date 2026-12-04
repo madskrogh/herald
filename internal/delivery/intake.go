@@ -184,7 +184,7 @@ func decodeBatch(data []byte, now time.Time) ([]batchMessage, error) {
 	}
 	var messages []batchMessage
 	for _, m := range batch.GetMessages() {
-		message, err := parseMessage(m)
+		message, err := parseMessage(m, now)
 		if err != nil {
 			return nil, err
 		}
@@ -201,7 +201,7 @@ func decodeBatch(data []byte, now time.Time) ([]batchMessage, error) {
 	return messages, nil
 }
 
-func parseMessage(m *handoffv1.Message) (deliverydb.InsertMessageParams, error) {
+func parseMessage(m *handoffv1.Message, now time.Time) (deliverydb.InsertMessageParams, error) {
 	id, err := uuid.Parse(m.GetId())
 	if err != nil {
 		return deliverydb.InsertMessageParams{}, fmt.Errorf("message ID %q: %w", m.GetId(), err)
@@ -219,12 +219,23 @@ func parseMessage(m *handoffv1.Message) (deliverydb.InsertMessageParams, error) 
 		}
 		applicationID = pgtype.UUID{Bytes: parsed, Valid: true}
 	}
+	// A relay that predates accepted_at sends none, and retention counts from
+	// when the Message is stored.
+	var acceptedAt pgtype.Timestamptz
+	if ts := m.GetAcceptedAt(); ts != nil {
+		if err := ts.CheckValid(); err != nil {
+			return deliverydb.InsertMessageParams{}, fmt.Errorf("message %s: accepted at: %w", id, err)
+		}
+		acceptedAt = pgtype.Timestamptz{Time: ts.AsTime(), Valid: true}
+	}
 	return deliverydb.InsertMessageParams{
 		ID:            id,
 		TenantID:      tenantID,
 		ApplicationID: applicationID,
 		EventType:     m.GetEventType(),
 		Payload:       m.GetPayload(),
+		AcceptedAt:    acceptedAt,
+		Now:           now,
 	}, nil
 }
 
