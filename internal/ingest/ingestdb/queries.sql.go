@@ -16,11 +16,16 @@ import (
 const claimOutbox = `-- name: ClaimOutbox :many
 SELECT id, tenant_id, application_id, event_type, payload, coalesce(traceparent, '')::text AS traceparent, created_at
 FROM ingest.messages
-WHERE handed_off_at IS NULL AND parked_at IS NULL
+WHERE handed_off_at IS NULL AND parked_at IS NULL AND created_at >= $1
 ORDER BY id
-LIMIT $1
+LIMIT $2
 FOR UPDATE SKIP LOCKED
 `
+
+type ClaimOutboxParams struct {
+	KeptSince   time.Time
+	MaxMessages int32
+}
 
 type ClaimOutboxRow struct {
 	ID            uuid.UUID
@@ -35,9 +40,11 @@ type ClaimOutboxRow struct {
 // Claims up to @max_messages of the Messages waiting in the outbox, oldest
 // first, for the relay's transaction. Rows another relay has claimed are
 // skipped rather than waited for, so concurrent relays claim different
-// Messages. Parked Messages are not in the outbox.
-func (q *Queries) ClaimOutbox(ctx context.Context, maxMessages int32) ([]ClaimOutboxRow, error) {
-	rows, err := q.db.Query(ctx, claimOutbox, maxMessages)
+// Messages. Parked Messages are not in the outbox. A Message accepted before
+// @kept_since is older than retention: it is left for a retention round to
+// delete, not handed off (R-18).
+func (q *Queries) ClaimOutbox(ctx context.Context, arg ClaimOutboxParams) ([]ClaimOutboxRow, error) {
+	rows, err := q.db.Query(ctx, claimOutbox, arg.KeptSince, arg.MaxMessages)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package retention_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -21,12 +22,15 @@ type recordingStore struct {
 	mu     sync.Mutex
 	rounds []time.Time
 	err    error
+	// takes is how long each round takes, in the bubble's fake time.
+	takes time.Duration
 }
 
 func (s *recordingStore) DeleteMessagesOlderThanRetention(_ context.Context, now time.Time, _ int) (retention.Deleted, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.rounds = append(s.rounds, now)
+	s.mu.Unlock()
+	time.Sleep(s.takes) // Fake time, inside the bubble.
 	return retention.Deleted{}, s.err
 }
 
@@ -37,21 +41,23 @@ func (s *recordingStore) times() []time.Time {
 }
 
 // TestRunRoundsAtStartAndHourly checks that Run starts a round at once, and
-// one an hour after each, failed or not, so that a Message is deleted well
-// within `retention-lag` (R-18), and that it stops when told to.
+// one `retention-interval` (an hour) after the start of each, failed or not,
+// however long each takes (R-138), and that it stops when told to.
 func TestRunRoundsAtStartAndHourly(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name string
-		err  error
+		name  string
+		err   error
+		takes time.Duration
 	}{
-		{"rounds succeed", nil},
-		{"rounds fail", errors.New("connection refused")},
+		{"rounds succeed", nil, 0},
+		{"rounds fail", errors.New("connection refused"), 0},
+		{"rounds take 40 minutes", nil, 40 * time.Minute},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				store := &recordingStore{err: tt.err}
+				store := &recordingStore{err: tt.err, takes: tt.takes}
 				round := retention.NewIngestRound(store, retention.Config{}, slog.New(slog.DiscardHandler))
 				ctx, cancel := context.WithCancel(t.Context())
 				start := time.Now()
@@ -73,4 +79,28 @@ func TestRunRoundsAtStartAndHourly(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestRunLogsARoundCutOffByShutdown checks R-138: a round cut off by
+// shutdown has a failed span, and so a warning line too.
+func TestRunLogsARoundCutOffByShutdown(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		store := &recordingStore{err: context.Canceled, takes: time.Minute}
+		round := retention.NewIngestRound(store, retention.Config{}, slog.New(slog.NewJSONHandler(&logs, nil)))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			round.Run(ctx)
+			close(done)
+		}()
+		synctest.Wait() // The round is under way.
+		cancel()
+		<-done
+
+		if got := len(logLines(t, &logs, "retention round failed")); got != 1 {
+			t.Errorf("%d \"retention round failed\" lines, want 1", got)
+		}
+	})
 }

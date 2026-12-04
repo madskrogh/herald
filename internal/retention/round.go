@@ -85,14 +85,18 @@ func newRound(store Store, cfg Config, logger *slog.Logger, span string, attempt
 	}
 }
 
-// Run runs a round at once, and then one every interval, until ctx is
-// cancelled. A round that fails is logged, and the next one tries again.
+// Run runs a round at once, and then one every interval from the start of
+// the one before, until ctx is cancelled. A round that fails, shutdown
+// included, is logged, and the next one tries again.
 func (r *Round) Run(ctx context.Context) {
 	for {
-		if _, err := r.RunOnce(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			r.logger.WarnContext(ctx, "retention round failed", "error", err, "retry_in", interval)
+		start := time.Now()
+		_, err := r.RunOnce(ctx, start)
+		wait := max(0, interval-time.Since(start))
+		if err != nil {
+			r.logger.WarnContext(ctx, "retention round failed", "error", err, "retry_in", wait)
 		}
-		timer := time.NewTimer(interval)
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

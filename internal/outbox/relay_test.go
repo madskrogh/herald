@@ -1371,3 +1371,45 @@ func (a app) newMessage(t *testing.T, eventType string, payload []byte, tracepar
 func secretFor(endpointID uuid.UUID) []byte {
 	return []byte("ciphertext-" + endpointID.String())
 }
+
+// TestRelayLeavesAMessageOlderThanRetention checks R-18: a Message still in
+// the Outbox once it is older than `retention` isn't handed off, but left for
+// a retention round to delete. A positive control a second earlier hands it
+// off.
+func TestRelayLeavesAMessageOlderThanRetention(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	// The spec's `retention`, written out.
+	const retention = 30 * 24 * time.Hour
+	for _, tt := range []struct {
+		name string
+		age  time.Duration
+		want int
+	}{
+		{"a second before retention", retention - time.Second, 1},
+		{"a second after retention", retention + time.Second, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := newEnv(t)
+			env.dispatcher(t, env.subject)
+			app := env.application(t)
+			app.endpoint(t, "https://example.com/webhooks", nil)
+			msg := app.message(t, "invoice.paid", []byte(`{"invoice": 42}`))
+			relay := env.relay(t, outbox.Config{})
+
+			n, _, err := relay.RunOnce(t.Context(), accepted.Add(tt.age))
+			if err != nil {
+				t.Fatalf("RunOnce: %v", err)
+			}
+			if n != tt.want {
+				t.Errorf("RunOnce handed off %d Messages, want %d", n, tt.want)
+			}
+			if got := env.isStored(t, msg); got != (tt.want == 1) {
+				t.Errorf("stored by the dispatcher = %v, want %v", got, tt.want == 1)
+			}
+		})
+	}
+}

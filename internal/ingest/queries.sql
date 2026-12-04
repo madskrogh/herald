@@ -152,10 +152,12 @@ ORDER BY endpoint_id;
 -- Claims up to @max_messages of the Messages waiting in the outbox, oldest
 -- first, for the relay's transaction. Rows another relay has claimed are
 -- skipped rather than waited for, so concurrent relays claim different
--- Messages. Parked Messages are not in the outbox.
+-- Messages. Parked Messages are not in the outbox. A Message accepted before
+-- @kept_since is older than retention: it is left for a retention round to
+-- delete, not handed off (R-18).
 SELECT id, tenant_id, application_id, event_type, payload, coalesce(traceparent, '')::text AS traceparent, created_at
 FROM ingest.messages
-WHERE handed_off_at IS NULL AND parked_at IS NULL
+WHERE handed_off_at IS NULL AND parked_at IS NULL AND created_at >= @kept_since
 ORDER BY id
 LIMIT @max_messages
 FOR UPDATE SKIP LOCKED;
