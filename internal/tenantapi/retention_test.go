@@ -47,7 +47,7 @@ func TestAMessageOlderThanRetentionIsGone(t *testing.T) {
 			applicationID := msg.GetMessage().GetApplicationId()
 			// The API's clock reads the Message's creation plus the age,
 			// give or take how long the calls below take.
-			a.clockOffset.Store(int64(msg.GetMessage().GetCreatedAt().AsTime().Add(tt.age).Sub(time.Now())))
+			a.clockOffset.Store(int64(time.Until(msg.GetMessage().GetCreatedAt().AsTime().Add(tt.age))))
 
 			wantRead := codes.OK
 			if tt.gone {
