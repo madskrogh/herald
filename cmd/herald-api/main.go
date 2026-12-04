@@ -56,6 +56,7 @@ import (
 	"github.com/madskrogh/herald/internal/ingest"
 	"github.com/madskrogh/herald/internal/outbox"
 	"github.com/madskrogh/herald/internal/profiling"
+	"github.com/madskrogh/herald/internal/retention"
 	"github.com/madskrogh/herald/internal/telemetry"
 	"github.com/madskrogh/herald/internal/tenantapi"
 )
@@ -231,6 +232,14 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 		relay.Run(relayCtx)
 		close(relayDone)
 	}()
+	// Each replica runs retention rounds too; one Message is deleted by one
+	// of them, and the others skip it.
+	rounds := retention.NewIngestRound(store, retention.Config{TracerProvider: tp}, logger)
+	roundsDone := make(chan struct{})
+	go func() {
+		rounds.Run(relayCtx)
+		close(roundsDone)
+	}()
 
 	// Both servers run until shutdown, so anything they return before it is a
 	// failure.
@@ -241,9 +250,11 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 	}
 
 	// A round in progress is rolled back, and its Messages wait in the outbox
-	// for the next relay to run.
+	// for the next relay to run. A retention round in progress is rolled
+	// back too, and the next one deletes what it didn't.
 	stopRelay()
 	<-relayDone
+	<-roundsDone
 
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()

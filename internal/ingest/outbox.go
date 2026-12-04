@@ -25,6 +25,9 @@ type OutboxMessage struct {
 	// TraceParent is the trace context the Message was accepted under, as a
 	// W3C traceparent, or empty if it was stored without one.
 	TraceParent string
+	// AcceptedAt is when the Message was accepted, which retention counts
+	// from.
+	AcceptedAt time.Time
 }
 
 // OutboxDelivery is a Delivery waiting in the outbox, with a copy of its
@@ -125,8 +128,8 @@ func claimOutbox(ctx context.Context, q *ingestdb.Queries, limit int32) ([]Outbo
 			ApplicationID: row.ApplicationID,
 			EventType:     row.EventType,
 			Payload:       row.Payload,
-
-			TraceParent: row.Traceparent,
+			TraceParent:   row.Traceparent,
+			AcceptedAt:    row.CreatedAt,
 		}
 		byID[row.ID] = &messages[i]
 		ids[i] = row.ID

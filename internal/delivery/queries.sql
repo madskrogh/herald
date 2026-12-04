@@ -1,8 +1,8 @@
 -- name: InsertMessage :batchexec
--- A Message sent again, after a lost reply, is already stored and left as it
--- is.
-INSERT INTO delivery.messages (id, tenant_id, application_id, event_type, payload, accepted_at)
-VALUES (@id, @tenant_id, sqlc.narg(application_id), @event_type, @payload, sqlc.narg(accepted_at))
+-- Stores the Message at @now. A Message sent again, after a lost reply, is
+-- already stored and left as it is.
+INSERT INTO delivery.messages (id, tenant_id, application_id, event_type, payload, accepted_at, created_at)
+VALUES (@id, @tenant_id, sqlc.narg(application_id), @event_type, @payload, sqlc.narg(accepted_at), @now)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: InsertDelivery :batchexec

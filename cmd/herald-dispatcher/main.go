@@ -53,6 +53,7 @@ import (
 	"github.com/madskrogh/herald/internal/deliveryreplay"
 	"github.com/madskrogh/herald/internal/handoff"
 	"github.com/madskrogh/herald/internal/profiling"
+	"github.com/madskrogh/herald/internal/retention"
 	"github.com/madskrogh/herald/internal/retry"
 	"github.com/madskrogh/herald/internal/telemetry"
 )
@@ -220,6 +221,15 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 		// recorded.
 		workers.Run(ctx)
 	}()
+	// Each replica runs retention rounds; one Message is deleted by one of
+	// them, and the others skip it. A round in progress at shutdown is
+	// rolled back, and the next one deletes what it didn't.
+	rounds := retention.NewDeliveryRound(store, retention.Config{TracerProvider: tp}, logger)
+	roundsDone := make(chan struct{})
+	go func() {
+		defer close(roundsDone)
+		rounds.Run(ctx)
+	}()
 	logger.InfoContext(ctx, "started", started...)
 
 	<-ctx.Done()
@@ -232,6 +242,7 @@ func serve(ctx context.Context, cfg settings, logger *slog.Logger) error {
 	}
 	<-closed
 	<-workersDone
+	<-roundsDone
 	logger.InfoContext(ctx, "stopped")
 	return nil
 }

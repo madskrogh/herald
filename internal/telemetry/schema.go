@@ -37,6 +37,16 @@ const (
 	// that created the Delivery's Message, and every Attempt of the replay
 	// is its child.
 	SpanReplayDelivery = "replay_delivery"
+	// SpanRetentionIngest is one retention round in herald-api: a trace of
+	// its own.
+	SpanRetentionIngest = "retention.ingest"
+	// SpanRetentionUnsentMessage is one Message a retention round in
+	// herald-api deleted before it was handed off, a child of the round's
+	// span.
+	SpanRetentionUnsentMessage = "retention.unsent_message"
+	// SpanRetentionDelivery is one retention round in a dispatcher: a trace
+	// of its own.
+	SpanRetentionDelivery = "retention.delivery"
 )
 
 // The attribute keys of Herald's spans. IDs are UUIDs in canonical text form.
@@ -74,6 +84,11 @@ const (
 	BatchSize attribute.Key = "herald.batch_size"
 	// DeliveryCount is how many Deliveries a Message has.
 	DeliveryCount attribute.Key = "herald.delivery_count"
+	// DeletedMessages, DeletedDeliveries and DeletedAttempts are how many
+	// of each a retention round deleted.
+	DeletedMessages   attribute.Key = "herald.deleted_messages"
+	DeletedDeliveries attribute.Key = "herald.deleted_deliveries"
+	DeletedAttempts   attribute.Key = "herald.deleted_attempts"
 	// Error says why the work failed, or is empty.
 	Error attribute.Key = "herald.error"
 )
@@ -109,6 +124,13 @@ const (
 	// OutcomeNotRecorded: the Attempt couldn't be recorded, and the error
 	// says why.
 	OutcomeNotRecorded = "not_recorded"
+	// OutcomeDeleted: a retention round deleted every Message older than
+	// retention it found.
+	OutcomeDeleted = "deleted"
+	// OutcomeDeletedInOutbox and OutcomeDeletedParked: a retention round
+	// deleted the Message while it was in the Outbox, or Parked.
+	OutcomeDeletedInOutbox = "deleted_in_outbox"
+	OutcomeDeletedParked   = "deleted_parked"
 )
 
 // Schema lists the attribute keys of each span Herald emits. Every span
@@ -123,6 +145,11 @@ var Schema = map[string][]attribute.Key{
 	SpanReadDeliveries:  {TenantID, MessageID, Outcome, Error},
 	SpanReadAttempts:    {TenantID, DeliveryID, Outcome, Error},
 	SpanReplayDelivery:  {TenantID, DeliveryID, Replay, Outcome, Error},
+	SpanRetentionIngest: {DeletedMessages, DeletedDeliveries, Outcome, Error},
+	SpanRetentionUnsentMessage: {
+		TenantID, ApplicationID, MessageID, DeliveryCount, Outcome, Error,
+	},
+	SpanRetentionDelivery: {DeletedMessages, DeletedDeliveries, DeletedAttempts, Outcome, Error},
 }
 
 // Outcomes lists the values of Outcome each span Herald emits takes. A test
@@ -136,6 +163,11 @@ var Outcomes = map[string][]string{
 	SpanReadDeliveries:  {OutcomeRead, OutcomeFailed},
 	SpanReadAttempts:    {OutcomeRead, OutcomeNotFound, OutcomeFailed},
 	SpanReplayDelivery:  {OutcomeReplayed, OutcomeNotFound, OutcomeNotReplayable, OutcomeFailed},
+	SpanRetentionIngest: {OutcomeDeleted, OutcomeFailed},
+	SpanRetentionUnsentMessage: {
+		OutcomeDeletedInOutbox, OutcomeDeletedParked,
+	},
+	SpanRetentionDelivery: {OutcomeDeleted, OutcomeFailed},
 }
 
 // grpcCodes returns the name of each gRPC status code, the outcome of a
